@@ -1,0 +1,91 @@
+<view class="page">
+
+  <view wx:if="{{loading}}" class="hint">加载中…</view>
+
+  <view wx:elif="{{error}}" class="hint error">{{error}}</view>
+
+  <block wx:else>
+
+    <view class="tabs">
+      <view class="tab {{tab === 'active' ? 'on' : ''}}" data-tab="active" bindtap="onTab">
+        进行中 {{activeCount}}
+      </view>
+      <view class="tab {{tab === 'history' ? 'on' : ''}}" data-tab="history" bindtap="onTab">
+        历史订单 {{historyCount}}
+      </view>
+    </view>
+
+    <block wx:if="{{shown.length}}">
+      <view
+        wx:for="{{shown}}"
+        wx:key="id"
+        class="order card"
+        data-id="{{item.id}}"
+        bindtap="goTrack"
+      >
+        <view class="order-head">
+          <text class="order-goods">{{item.goodsName}}</text>
+          <text class="pill" style="color:{{item.color}};border-color:{{item.color}}">{{item.statusLabel}}</text>
+        </view>
+
+        <view class="order-meta">
+          订单 #{{item.id}} · {{item.qty}}{{item.unit}} · {{item.createdAt}}
+        </view>
+
+        <view class="order-money" wx:if="{{item.totalPrice}}">¥{{item.totalPrice}}</view>
+
+        <view class="order-eta" wx:if="{{item.eta && tab === 'active'}}">
+          预计到达：{{item.eta}}
+        </view>
+
+        <view class="order-foot">
+          <text class="order-time">更新于 {{item.statusUpdatedAt}}</text>
+          <text class="order-more">{{tab === 'active' ? '查看进度 ›' : '查看详情 ›'}}</text>
+        </view>
+      </view>
+    </block>
+
+    <view wx:elif="{{tab === 'active'}}" class="empty">
+      <view class="empty-icon">单</view>
+      <view class="empty-title">没有进行中的订单</view>
+      <view class="empty-text">提交预订后，可以在这里看到进度</view>
+      <view class="empty-btn" bindtap="goShopping">去看看品种</view>
+    </view>
+
+    <view wx:else class="empty">
+      <view class="empty-icon">史</view>
+      <view class="empty-title">还没有已完成或已取消的订单</view>
+      <view class="empty-text">订单完成后会归档到这里</view>
+    </view>
+
+    <view class="tip" wx:if="{{tab === 'active' && shown.length}}">
+      这是本机提交的订单。换手机或清除小程序数据后，请联系商家查询。
+    </view>
+
+  </block>
+
+  <view class="find-toggle" bindtap="toggleFind">
+    {{showFind ? '收起' : '换手机了？用手机号找回订单 ›'}}
+  </view>
+
+  <view class="find-box" wx:if="{{showFind}}">
+    <input
+      class="find-input"
+      type="number"
+      maxlength="11"
+      placeholder="下单时填的手机号"
+      value="{{findPhone}}"
+      data-field="findPhone"
+      bindinput="onFindInput"
+    />
+    <input
+      class="find-input"
+      placeholder="下单时填的称呼（如：王先生）"
+      value="{{findName}}"
+      data-field="findName"
+      bindinput="onFindInput"
+    />
+    <view class="find-btn" bindtap="doFind">查询我的订单</view>
+  </view>
+
+</view>

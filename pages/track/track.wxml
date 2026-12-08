@@ -1,0 +1,112 @@
+<view class="page">
+
+  <view wx:if="{{loading}}" class="hint">加载中…</view>
+
+  <view wx:elif="{{error}}" class="hint error">{{error}}</view>
+
+  <block wx:elif="{{order}}">
+
+    <view class="head {{cancelled ? 'head-cancelled' : ''}}">
+      <view class="head-status">{{order.statusLabel}}</view>
+      <view class="head-eta" wx:if="{{order.eta && !cancelled}}">预计到达：{{order.eta}}</view>
+      <view class="head-eta" wx:elif="{{!cancelled}}">商家尚未给出预计到达时间</view>
+      <view class="head-eta" wx:else>该订单已取消</view>
+    </view>
+
+    <view class="tracking" wx:if="{{order.tracking}}">
+      <view class="tracking-label">物流信息</view>
+      <view class="tracking-row">
+        <text class="tracking-no">{{order.tracking}}</text>
+        <text class="tracking-copy" bindtap="copyTracking">复制</text>
+      </view>
+    </view>
+
+    <view class="steps card" wx:if="{{!cancelled}}">
+      <view class="step" wx:for="{{steps}}" wx:key="key">
+        <view class="step-side">
+          <view class="step-dot {{item.done ? 'is-done' : ''}} {{item.active ? 'is-active' : ''}} {{item.pending ? 'is-pending' : ''}}">
+            <text wx:if="{{item.done}}">✓</text>
+          </view>
+          <view class="step-line" wx:if="{{index < steps.length - 1}}"></view>
+        </view>
+        <view class="step-main {{item.pending ? 'is-pending' : ''}}">
+          <view class="step-label {{item.active ? 'is-active' : ''}}">{{item.label}}</view>
+          <view class="step-desc">{{item.desc}}</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="info card">
+      <view class="info-title">订单信息</view>
+      <view class="info-row">
+        <text class="info-label">订单号</text>
+        <text class="info-value">#{{order.id}}</text>
+      </view>
+      <view class="info-row">
+        <text class="info-label">品种</text>
+        <text class="info-value">{{order.goodsName}}</text>
+      </view>
+      <view class="info-row">
+        <text class="info-label">数量</text>
+        <text class="info-value">{{order.qty}} {{order.unit}}</text>
+      </view>
+      <view class="info-row">
+        <text class="info-label">单价</text>
+        <text class="info-value">¥{{order.unitPrice}} / {{order.unit}}</text>
+      </view>
+      <view class="info-row">
+        <text class="info-label">运费</text>
+        <text class="info-value free">包邮</text>
+      </view>
+      <view class="info-row">
+        <text class="info-label">合计</text>
+        <text class="info-value money">¥{{order.totalPrice}}</text>
+      </view>
+      <view class="info-row">
+        <text class="info-label">收货人</text>
+        <text class="info-value">{{order.name}}</text>
+      </view>
+      <view class="info-row">
+        <text class="info-label">手机</text>
+        <text class="info-value">{{order.phone}}</text>
+      </view>
+      <view class="info-row">
+        <text class="info-label">收货地址</text>
+        <text class="info-value">{{order.address || '—'}}</text>
+      </view>
+      <view class="info-row" wx:if="{{order.expectDate}}">
+        <text class="info-label">期望到货</text>
+        <text class="info-value">{{order.expectDate}}</text>
+      </view>
+      <view class="info-row" wx:if="{{order.note}}">
+        <text class="info-label">备注</text>
+        <text class="info-value">{{order.note}}</text>
+      </view>
+      <view class="info-row">
+        <text class="info-label">下单时间</text>
+        <text class="info-value">{{order.createdAt}}</text>
+      </view>
+    </view>
+
+    <view class="actions">
+      <view class="btn-ghost" bindtap="refresh">刷新状态</view>
+      <view class="btn-ghost" bindtap="callPhone">联系商家</view>
+    </view>
+
+    <view class="confirm" wx:if="{{canConfirm}}" bindtap="confirmOrder">确认收货</view>
+
+    <view class="auto-tip" wx:if="{{order.status === 'arrived'}}">
+      收货 7 天后仍未确认，系统将自动完成订单
+    </view>
+
+    <view class="auto-tip" wx:if="{{order.completedBy === 'auto'}}">
+      本单超时未确认，已由系统自动完成
+    </view>
+
+    <view class="cancel" wx:if="{{canCancel}}" bindtap="cancelOrder">取消订单</view>
+
+    <view class="tip">状态变化会自动推送 · 上次更新 {{lastRefresh}}</view>
+
+  </block>
+
+</view>

@@ -1,0 +1,260 @@
+.hero {
+  padding: 60rpx 40rpx 100rpx;
+  background: linear-gradient(135deg, #F08B3C 0%, #E8762C 55%, #D25F1B 100%);
+  color: #ffffff;
+  border-radius: 0 0 48rpx 48rpx;
+}
+
+.hero-tag {
+  display: inline-block;
+  font-size: 22rpx;
+  border: 2rpx solid rgba(255, 255, 255, 0.7);
+  border-radius: 999rpx;
+  padding: 4rpx 18rpx;
+  margin-bottom: 22rpx;
+}
+
+.hero-name {
+  font-size: 52rpx;
+  font-weight: 700;
+  letter-spacing: 2rpx;
+}
+
+.hero-slogan {
+  margin-top: 12rpx;
+  font-size: 25rpx;
+  opacity: 0.9;
+}
+
+.features {
+  display: flex;
+  margin: -64rpx 24rpx 0;
+  background: #ffffff;
+  border-radius: 22rpx;
+  padding: 28rpx 10rpx;
+  box-shadow: 0 6rpx 24rpx rgba(43, 33, 24, 0.08);
+}
+
+.feature {
+  flex: 1;
+  text-align: center;
+  padding: 0 8rpx;
+}
+
+.feature-icon {
+  width: 56rpx;
+  height: 56rpx;
+  line-height: 56rpx;
+  margin: 0 auto 12rpx;
+  border-radius: 16rpx;
+  background: #FDEEE2;
+  color: #E8762C;
+  font-size: 26rpx;
+  font-weight: 700;
+}
+
+.feature-title {
+  font-size: 25rpx;
+  font-weight: 600;
+  color: #2B2118;
+}
+
+.feature-text {
+  margin-top: 6rpx;
+  font-size: 20rpx;
+  color: #9C8F82;
+  line-height: 1.4;
+}
+
+.goods {
+  display: flex;
+  margin: 0 24rpx 20rpx;
+  padding: 22rpx;
+}
+
+.goods-thumb {
+  width: 150rpx;
+  height: 150rpx;
+  flex: none;
+  border-radius: 18rpx;
+  background: #F3E7DA;
+  margin-right: 22rpx;
+  display: block;
+}
+
+.goods-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.goods-head {
+  display: flex;
+  align-items: center;
+}
+
+.goods-name {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #2B2118;
+}
+
+.goods-tag {
+  margin-left: 12rpx;
+  font-size: 19rpx;
+  color: #E8762C;
+  background: #FDEEE2;
+  border-radius: 6rpx;
+  padding: 3rpx 10rpx;
+}
+
+.goods-meta {
+  margin-top: 10rpx;
+  font-size: 22rpx;
+  color: #9C8F82;
+}
+
+.goods-bottom {
+  margin-top: 22rpx;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.price-num {
+  font-size: 38rpx;
+  font-weight: 700;
+  color: #D25F1B;
+}
+
+.price-unit {
+  font-size: 22rpx;
+  color: #9C8F82;
+  margin-left: 4rpx;
+}
+
+.goods-arrow {
+  font-size: 34rpx;
+  color: #D8CCC0;
+  line-height: 1;
+}
+
+.shop {
+  margin: 0 24rpx;
+  padding: 28rpx;
+}
+
+.shop-desc {
+  font-size: 25rpx;
+  color: #6B5D50;
+  line-height: 1.7;
+}
+
+.shop-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14rpx 0;
+}
+
+.shop-label {
+  font-size: 25rpx;
+  color: #9C8F82;
+}
+
+.shop-value {
+  font-size: 25rpx;
+  color: #2B2118;
+  text-align: right;
+  max-width: 460rpx;
+}
+
+.notice {
+  margin: 28rpx 30rpx 0;
+  font-size: 21rpx;
+  color: #B5A899;
+  line-height: 1.6;
+}
+
+.bottom-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  gap: 20rpx;
+  padding: 18rpx 24rpx calc(18rpx + env(safe-area-inset-bottom));
+  background: #ffffff;
+  box-shadow: 0 -4rpx 20rpx rgba(43, 33, 24, 0.06);
+}
+
+.bar-call {
+  flex: 0 0 200rpx;
+  text-align: center;
+  padding: 24rpx 0;
+  border-radius: 999rpx;
+  border: 2rpx solid #E8762C;
+  color: #E8762C;
+  font-size: 29rpx;
+}
+
+.bar-order {
+  flex: 1;
+  text-align: center;
+  padding: 24rpx 0;
+  border-radius: 999rpx;
+  background: #E8762C;
+  color: #ffffff;
+  font-size: 29rpx;
+  font-weight: 600;
+}
+
+.orders-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 28rpx 24rpx 0;
+  padding: 26rpx 28rpx;
+  background: #ffffff;
+  border-radius: 20rpx;
+  box-shadow: 0 4rpx 16rpx rgba(43, 33, 24, 0.06);
+}
+
+.orders-entry-left {
+  display: flex;
+  align-items: center;
+}
+
+.orders-entry-icon {
+  width: 52rpx;
+  height: 52rpx;
+  line-height: 52rpx;
+  text-align: center;
+  border-radius: 14rpx;
+  background: #FDEEE2;
+  color: #E8762C;
+  font-size: 24rpx;
+  font-weight: 700;
+  margin-right: 18rpx;
+}
+
+.orders-entry-text {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #2B2118;
+}
+
+.orders-entry-right {
+  display: flex;
+  align-items: center;
+}
+
+.orders-entry-sub {
+  font-size: 24rpx;
+  color: #9C8F82;
+}
+
+.orders-entry-arrow {
+  font-size: 32rpx;
+  color: #D8CCC0;
+  margin-left: 8rpx;
+}

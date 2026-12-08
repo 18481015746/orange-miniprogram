@@ -1,0 +1,18 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/detail/detail",
+    "pages/order/order",
+    "pages/orders/orders",
+    "pages/track/track"
+  ],
+  "window": {
+    "navigationBarTitleText": "山里红果园",
+    "navigationBarBackgroundColor": "#E8762C",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#FBF7F2",
+    "backgroundTextStyle": "light"
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

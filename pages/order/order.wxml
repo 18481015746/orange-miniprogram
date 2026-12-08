@@ -1,0 +1,132 @@
+<view class="page">
+
+  <block wx:if="{{!submitted}}">
+
+    <view class="intro">
+      <view class="intro-title">预订意向</view>
+      <view class="intro-text">填写后我们会电话联系您确认品种、数量与到货时间。本页不涉及在线支付。</view>
+    </view>
+
+    <view class="form card">
+
+      <view class="field">
+        <view class="label">品种</view>
+        <picker mode="selector" range="{{goodsList}}" range-key="name" value="{{goodsIndex}}" bindchange="onGoodsChange">
+          <view class="picker">
+            <text>{{goodsList[goodsIndex].name}}</text>
+            <text class="picker-arrow">›</text>
+          </view>
+        </picker>
+      </view>
+
+      <view class="field">
+        <view class="label">收货人姓名</view>
+        <input class="input" placeholder="例如：王先生" value="{{form.name}}" data-field="name" bindinput="onInput" />
+      </view>
+
+      <view class="field">
+        <view class="label">手机号</view>
+        <input class="input" type="number" maxlength="11" placeholder="用于商家与您联系" value="{{form.phone}}" data-field="phone" bindinput="onInput" />
+      </view>
+
+      <view class="field">
+        <view class="label">收货地区</view>
+        <picker mode="region" value="{{form.region}}" bindchange="onRegionChange">
+          <view class="picker">
+            <text wx:if="{{form.region.length}}">{{form.region[0]}} {{form.region[1]}} {{form.region[2]}}</text>
+            <text wx:else class="placeholder">请选择省 / 市 / 区</text>
+            <text class="picker-arrow">›</text>
+          </view>
+        </picker>
+      </view>
+
+      <view class="field">
+        <view class="label">详细地址</view>
+        <input class="input" placeholder="街道、门牌号、小区楼栋" value="{{form.detail}}" data-field="detail" bindinput="onInput" />
+      </view>
+
+      <view class="field">
+        <view class="label">预订数量（{{goodsList[goodsIndex].unit}}）</view>
+        <input class="input" type="digit" placeholder="例如：10" value="{{form.qty}}" data-field="qty" bindinput="onInput" />
+      </view>
+
+      <view class="field">
+        <view class="label">期望到货时间（选填）</view>
+        <picker mode="date" value="{{form.date}}" bindchange="onDateChange">
+          <view class="picker">
+            <text wx:if="{{form.date}}">{{form.date}}</text>
+            <text wx:else class="placeholder">请选择日期</text>
+            <text class="picker-arrow">›</text>
+          </view>
+        </picker>
+      </view>
+
+      <view class="field">
+        <view class="label">备注（选填）</view>
+        <textarea class="textarea" placeholder="例如：需要礼盒包装 / 发往外地" value="{{form.note}}" data-field="note" bindinput="onInput" maxlength="200"></textarea>
+      </view>
+
+    </view>
+
+    <view class="calc card">
+      <view class="calc-row">
+        <text class="calc-label">单价</text>
+        <text class="calc-value">¥{{unitPrice}} / {{goodsList[goodsIndex].unit}}</text>
+      </view>
+      <view class="calc-row">
+        <text class="calc-label">数量</text>
+        <text class="calc-value">{{form.qty || '—'}} {{goodsList[goodsIndex].unit}}</text>
+      </view>
+      <view class="calc-row">
+        <text class="calc-label">运费</text>
+        <text class="calc-value free">包邮</text>
+      </view>
+      <view class="calc-total">
+        <text class="calc-total-label">合计</text>
+        <text class="calc-total-num">¥{{totalPrice}}</text>
+      </view>
+    </view>
+
+    <view class="error" wx:if="{{error}}">{{error}}</view>
+
+    <view class="submit btn-primary {{submitting ? 'disabled' : ''}}" bindtap="submit">
+      {{submitting ? '提交中…' : '提交预订意向'}}
+    </view>
+
+    <view class="tip">演示版本：提交的数据仅保存在手机本地。正式版需接入后端或直接推送通知给商家。</view>
+
+  </block>
+
+  <block wx:else>
+
+    <view class="success">
+      <view class="success-icon">✓</view>
+      <view class="success-title">已收到您的预订意向</view>
+      <view class="success-text">商家会尽快与您电话联系确认</view>
+    </view>
+
+    <view class="offline" wx:if="{{offline}}">
+      当前{{offlineReason}}，已暂存在本机（待补发 {{pendingCount}} 条）。联网后打开小程序会自动补传，也可以直接致电商家。
+    </view>
+
+    <view class="summary card">
+      <view class="sum-row"><text class="sum-label">品种</text><text class="sum-value">{{record.goodsName}}</text></view>
+      <view class="sum-row"><text class="sum-label">数量</text><text class="sum-value">{{record.qty}} {{record.unit}}</text></view>
+      <view class="sum-row"><text class="sum-label">合计</text><text class="sum-value money">¥{{record.totalPrice}}</text></view>
+      <view class="sum-row"><text class="sum-label">收货人</text><text class="sum-value">{{record.name}}</text></view>
+      <view class="sum-row"><text class="sum-label">手机</text><text class="sum-value">{{record.phone}}</text></view>
+      <view class="sum-row" wx:if="{{record.address}}"><text class="sum-label">收货地址</text><text class="sum-value">{{record.address}}</text></view>
+      <view class="sum-row" wx:if="{{record.date}}"><text class="sum-label">期望到货</text><text class="sum-value">{{record.date}}</text></view>
+      <view class="sum-row" wx:if="{{record.note}}"><text class="sum-label">备注</text><text class="sum-value">{{record.note}}</text></view>
+    </view>
+
+    <view class="actions">
+      <view class="btn-ghost" bindtap="callPhone">直接打电话</view>
+      <view class="btn-primary" bindtap="reset">再订一单</view>
+    </view>
+
+    <view class="my-orders-link" bindtap="goMyOrders">查看我的订单进度 ›</view>
+
+  </block>
+
+</view>

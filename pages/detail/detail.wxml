@@ -1,0 +1,56 @@
+<view class="page" wx:if="{{goods}}">
+
+  <view class="banner">
+    <image class="banner-img" src="{{goods.image}}" mode="aspectFill" />
+    <view class="banner-tag">{{goods.tag}}</view>
+  </view>
+
+  <view class="head card">
+    <view class="head-name">{{goods.name}}</view>
+    <view class="head-alias">{{goods.alias}}</view>
+    <view class="head-price">
+      <text class="price-num">{{goods.price}}</text>
+      <text class="price-unit">元/{{goods.unit}}</text>
+      <text class="price-spec">{{goods.spec}}</text>
+    </view>
+    <view class="head-desc">{{goods.desc}}</view>
+  </view>
+
+  <view class="info card">
+    <view class="info-row">
+      <text class="info-label">产地</text>
+      <text class="info-value">{{goods.origin}}</text>
+    </view>
+    <view class="info-row">
+      <text class="info-label">上市期</text>
+      <text class="info-value">{{goods.season}}</text>
+    </view>
+    <view class="info-row">
+      <text class="info-label">规格</text>
+      <text class="info-value">{{goods.spec}}</text>
+    </view>
+  </view>
+
+  <view class="block card">
+    <view class="block-title">品种特点</view>
+    <view class="point" wx:for="{{goods.highlights}}" wx:key="*this">
+      <view class="point-dot"></view>
+      <view class="point-text">{{item}}</view>
+    </view>
+  </view>
+
+  <view class="block card">
+    <view class="block-title">储存建议</view>
+    <view class="storage">{{goods.storage}}</view>
+  </view>
+
+  <view class="notice">
+    {{shop.priceNote}}。最终以商家确认为准。本小程序仅收集购买意向，不提供在线支付。
+  </view>
+
+  <view class="bottom-bar">
+    <view class="bar-call" bindtap="callPhone">电话咨询</view>
+    <view class="bar-order" bindtap="goOrder">立即预订</view>
+  </view>
+
+</view>

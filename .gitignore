@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+
+# 数据库：里面有客户手机号和密码哈希，绝对不要提交
+server/data/
+*.db
+*.db-shm
+*.db-wal
+
+# 首次启动时生成的随机初始密码
+initial_password.txt
+
+# HTTPS 私钥：泄露等于失去加密的意义
+server/certs/
+
+# 临时安装的第三方库（make_cert.py 用，可重新 pip install）
+server/_libs/
+
+# 本地环境变量文件
+.env
