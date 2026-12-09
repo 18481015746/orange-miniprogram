@@ -15,6 +15,8 @@ Page({
     cancelled: false,
     canCancel: false,
     canConfirm: false,
+    canReview: false,
+    reviewed: false,
     lastRefresh: ''
   },
 
@@ -115,7 +117,20 @@ Page({
       cancelled: order.status === 'cancelled',
       canCancel: CANCELABLE.indexOf(order.status) >= 0,
       canConfirm: order.status === 'arrived',
+      canReview: order.status === 'completed' && !order.reviewed,
+      reviewed: !!order.reviewed,
       lastRefresh: ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2)
+    })
+  },
+
+  // 去评价
+  goReview() {
+    const o = this.data.order
+    if (!o) return
+    wx.navigateTo({
+      url: '/pages/review/review?orderId=' + o.id +
+        '&goodsId=' + encodeURIComponent(o.goodsId || '') +
+        '&goodsName=' + encodeURIComponent(o.goodsName || '')
     })
   },
 

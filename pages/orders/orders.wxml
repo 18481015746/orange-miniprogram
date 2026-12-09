@@ -6,14 +6,13 @@
 
   <block wx:else>
 
-    <view class="tabs">
-      <view class="tab {{tab === 'active' ? 'on' : ''}}" data-tab="active" bindtap="onTab">
-        进行中 {{activeCount}}
-      </view>
-      <view class="tab {{tab === 'history' ? 'on' : ''}}" data-tab="history" bindtap="onTab">
-        历史订单 {{historyCount}}
-      </view>
-    </view>
+    <scroll-view class="tabs" scroll-x="true" enable-flex="true">
+      <view class="tab {{filter === 'all' ? 'on' : ''}}" data-tab="all" bindtap="onTab">全部 {{counts.all}}</view>
+      <view class="tab {{filter === 'toShip' ? 'on' : ''}}" data-tab="toShip" bindtap="onTab">待发货 {{counts.toShip}}</view>
+      <view class="tab {{filter === 'toReceive' ? 'on' : ''}}" data-tab="toReceive" bindtap="onTab">待收货 {{counts.toReceive}}</view>
+      <view class="tab {{filter === 'toReview' ? 'on' : ''}}" data-tab="toReview" bindtap="onTab">待评价 {{counts.toReview}}</view>
+      <view class="tab {{filter === 'afterSale' ? 'on' : ''}}" data-tab="afterSale" bindtap="onTab">售后 {{counts.afterSale}}</view>
+    </scroll-view>
 
     <block wx:if="{{shown.length}}">
       <view
@@ -34,31 +33,25 @@
 
         <view class="order-money" wx:if="{{item.totalPrice}}">¥{{item.totalPrice}}</view>
 
-        <view class="order-eta" wx:if="{{item.eta && tab === 'active'}}">
+        <view class="order-eta" wx:if="{{item.eta}}">
           预计到达：{{item.eta}}
         </view>
 
         <view class="order-foot">
           <text class="order-time">更新于 {{item.statusUpdatedAt}}</text>
-          <text class="order-more">{{tab === 'active' ? '查看进度 ›' : '查看详情 ›'}}</text>
+          <text class="order-more">查看详情 ›</text>
         </view>
       </view>
     </block>
 
-    <view wx:elif="{{tab === 'active'}}" class="empty">
+    <view wx:else class="empty">
       <view class="empty-icon">单</view>
-      <view class="empty-title">没有进行中的订单</view>
+      <view class="empty-title">这里还没有订单</view>
       <view class="empty-text">提交预订后，可以在这里看到进度</view>
       <view class="empty-btn" bindtap="goShopping">去看看品种</view>
     </view>
 
-    <view wx:else class="empty">
-      <view class="empty-icon">史</view>
-      <view class="empty-title">还没有已完成或已取消的订单</view>
-      <view class="empty-text">订单完成后会归档到这里</view>
-    </view>
-
-    <view class="tip" wx:if="{{tab === 'active' && shown.length}}">
+    <view class="tip" wx:if="{{shown.length}}">
       这是本机提交的订单。换手机或清除小程序数据后，请联系商家查询。
     </view>
 

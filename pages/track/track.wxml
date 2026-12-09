@@ -95,6 +95,10 @@
 
     <view class="confirm" wx:if="{{canConfirm}}" bindtap="confirmOrder">确认收货</view>
 
+    <view class="confirm review-btn" wx:if="{{canReview}}" bindtap="goReview">去评价</view>
+
+    <view class="auto-tip" wx:if="{{reviewed}}">这笔订单已评价，谢谢你的反馈</view>
+
     <view class="auto-tip" wx:if="{{order.status === 'arrived'}}">
       收货 7 天后仍未确认，系统将自动完成订单
     </view>

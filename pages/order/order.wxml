@@ -9,7 +9,25 @@
 
     <view class="form card">
 
-      <view class="field">
+      <!-- 购物车模式：显示商品清单 -->
+      <block wx:if="{{cartMode}}">
+        <view class="label">已选商品</view>
+        <view class="cart-row" wx:for="{{cartItems}}" wx:key="id">
+          <view class="cart-name">
+            <text>{{item.name}}</text>
+            <text class="cart-spec">¥{{item.price}}/{{item.unit}}</text>
+          </view>
+          <view class="cart-stepper">
+            <view class="step-btn" data-id="{{item.id}}" catchtap="onCartDec">−</view>
+            <text class="step-num">{{item.qty}}</text>
+            <view class="step-btn" data-id="{{item.id}}" catchtap="onCartInc">+</view>
+          </view>
+        </view>
+        <view class="cart-empty" wx:if="{{!cartItems.length}}">购物车是空的，请返回添加商品</view>
+      </block>
+
+      <!-- 单个品种模式：品种选择 -->
+      <view class="field" wx:else>
         <view class="label">品种</view>
         <picker mode="selector" range="{{goodsList}}" range-key="name" value="{{goodsIndex}}" bindchange="onGoodsChange">
           <view class="picker">
@@ -45,7 +63,7 @@
         <input class="input" placeholder="街道、门牌号、小区楼栋" value="{{form.detail}}" data-field="detail" bindinput="onInput" />
       </view>
 
-      <view class="field">
+      <view class="field" wx:if="{{!cartMode}}">
         <view class="label">预订数量（{{goodsList[goodsIndex].unit}}）</view>
         <input class="input" type="digit" placeholder="例如：10" value="{{form.qty}}" data-field="qty" bindinput="onInput" />
       </view>
@@ -69,14 +87,22 @@
     </view>
 
     <view class="calc card">
-      <view class="calc-row">
-        <text class="calc-label">单价</text>
-        <text class="calc-value">¥{{unitPrice}} / {{goodsList[goodsIndex].unit}}</text>
-      </view>
-      <view class="calc-row">
-        <text class="calc-label">数量</text>
-        <text class="calc-value">{{form.qty || '—'}} {{goodsList[goodsIndex].unit}}</text>
-      </view>
+      <block wx:if="{{cartMode}}">
+        <view class="calc-row">
+          <text class="calc-label">商品</text>
+          <text class="calc-value">{{cartItems.length}} 种</text>
+        </view>
+      </block>
+      <block wx:else>
+        <view class="calc-row">
+          <text class="calc-label">单价</text>
+          <text class="calc-value">¥{{unitPrice}} / {{goodsList[goodsIndex].unit}}</text>
+        </view>
+        <view class="calc-row">
+          <text class="calc-label">数量</text>
+          <text class="calc-value">{{form.qty || '—'}} {{goodsList[goodsIndex].unit}}</text>
+        </view>
+      </block>
       <view class="calc-row">
         <text class="calc-label">运费</text>
         <text class="calc-value free">包邮</text>
@@ -110,8 +136,16 @@
     </view>
 
     <view class="summary card">
-      <view class="sum-row"><text class="sum-label">品种</text><text class="sum-value">{{record.goodsName}}</text></view>
-      <view class="sum-row"><text class="sum-label">数量</text><text class="sum-value">{{record.qty}} {{record.unit}}</text></view>
+      <block wx:if="{{record.isCart}}">
+        <view class="sum-row" wx:for="{{record.items}}" wx:key="goodsId">
+          <text class="sum-label">{{item.goodsName}}</text>
+          <text class="sum-value">{{item.qty}} {{item.unit}} · ¥{{item.price}}</text>
+        </view>
+      </block>
+      <block wx:else>
+        <view class="sum-row"><text class="sum-label">品种</text><text class="sum-value">{{record.goodsName}}</text></view>
+        <view class="sum-row"><text class="sum-label">数量</text><text class="sum-value">{{record.qty}} {{record.unit}}</text></view>
+      </block>
       <view class="sum-row"><text class="sum-label">合计</text><text class="sum-value money">¥{{record.totalPrice}}</text></view>
       <view class="sum-row"><text class="sum-label">收货人</text><text class="sum-value">{{record.name}}</text></view>
       <view class="sum-row"><text class="sum-label">手机</text><text class="sum-value">{{record.phone}}</text></view>

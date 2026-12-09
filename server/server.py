@@ -246,6 +246,7 @@ def init_db():
         ('shipping_fee', 'REAL DEFAULT 0'),
         ('completed_by', "TEXT DEFAULT ''"),
         ('arrived_at', "TEXT DEFAULT ''"),
+        ('group_no', "TEXT DEFAULT ''"),
     ]
     for col, decl in migrations:
         if col not in cols:
@@ -293,6 +294,29 @@ def init_db():
             price      REAL NOT NULL,
             updated_at TEXT
         )
+    """)
+
+    # 商品评价：每笔订单只能评一次
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS reviews (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            order_id    INTEGER NOT NULL,
+            goods_id    TEXT NOT NULL,
+            goods_name  TEXT DEFAULT '',
+            rating      INTEGER NOT NULL,
+            content     TEXT DEFAULT '',
+            client_key  TEXT DEFAULT '',
+            name        TEXT DEFAULT '',
+            created_at  TEXT
+        )
+    """)
+    conn.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_reviews_order
+        ON reviews(order_id)
+    """)
+    conn.execute("""
+        CREATE INDEX IF NOT EXISTS idx_reviews_goods
+        ON reviews(goods_id)
     """)
 
     conn.commit()
@@ -479,8 +503,12 @@ def set_password(username, new_password):
 
 
 # ---------------- 业务查询 ----------------
-def save_intent(data, client_ip, unit_price, total_price, shipping_fee):
-    """返回 (id, 是否重复)。ext_id 相同视为重复提交，直接返回已有记录。"""
+def save_intent(data, client_ip, unit_price, total_price, shipping_fee, group_no='',
+                goods_id=None, goods_name=None, qty=None, unit=None):
+    """返回 (id, 是否重复)。ext_id 相同视为重复提交，直接返回已有记录。
+
+    group_no / goods_id / qty 等可显式传入，用于一个购物车拆成多条记录。
+    """
     ext = str(data.get('id', '') or '')
     conn = get_conn()
 
@@ -496,16 +524,16 @@ def save_intent(data, client_ip, unit_price, total_price, shipping_fee):
                 (ext_id, goods_id, goods_name, name, phone, qty, unit,
                  expect_date, note, created_at, client_ip,
                  status, eta, status_updated_at, client_key, address,
-                 unit_price, total_price, shipping_fee)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 unit_price, total_price, shipping_fee, group_no)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             ext,
-            str(data.get('goodsId', '')),
-            str(data.get('goodsName', '')),
+            str(goods_id if goods_id is not None else data.get('goodsId', '')),
+            str(goods_name if goods_name is not None else data.get('goodsName', '')),
             str(data.get('name', '')).strip(),
             str(data.get('phone', '')).strip(),
-            float(data.get('qty', 0) or 0),
-            str(data.get('unit', '')),
+            float(qty if qty is not None else (data.get('qty', 0) or 0)),
+            str(unit if unit is not None else data.get('unit', '')),
             str(data.get('date', '') or ''),
             str(data.get('note', '') or ''),
             time.strftime('%Y-%m-%d %H:%M:%S'),
@@ -518,6 +546,7 @@ def save_intent(data, client_ip, unit_price, total_price, shipping_fee):
             unit_price,
             total_price,
             shipping_fee,
+            group_no,
         ))
         conn.commit()
         rowid = cur.lastrowid
@@ -529,6 +558,104 @@ def save_intent(data, client_ip, unit_price, total_price, shipping_fee):
         row = conn.execute('SELECT id FROM intents WHERE ext_id = ?', (ext,)).fetchone()
         conn.close()
         return (row['id'] if row else 0), True
+
+
+def save_cart_order(data, client_ip, lines, prices):
+    """购物车结算：一次提交多个品种，拆成多条记录，共用一个 group_no。
+
+    lines 是 [(goods_id, qty, item_dict), ...]，价格一律以服务端价格表为准。
+    """
+    ext = str(data.get('id', '') or '')
+    group_no = str(data.get('groupNo', '') or '') or ('G' + secrets.token_hex(6).upper())
+
+    ids = []
+    total = 0.0
+    duplicated = False
+
+    for idx, (gid, qty, item) in enumerate(lines):
+        price = float(prices.get(gid, 0.0))
+        line_total = round(price * qty, 2)
+        total += line_total
+
+        sub = dict(data)
+        sub['id'] = ('%s-%d' % (ext, idx)) if ext else ''
+
+        oid, dup = save_intent(
+            sub, client_ip, price, line_total, SHIPPING_FEE,
+            group_no=group_no,
+            goods_id=gid,
+            goods_name=str(item.get('goodsName', '') or GOODS_NAMES.get(gid, '')),
+            qty=qty,
+            unit=str(item.get('unit', '') or '斤'),
+        )
+        ids.append(oid)
+        duplicated = duplicated or dup
+
+    return {'groupNo': group_no, 'ids': ids, 'total': round(total, 2),
+            'duplicated': duplicated}
+
+
+def orders_by_group(group_no):
+    """取出同一批次的所有订单行。"""
+    if not group_no:
+        return []
+    conn = get_conn()
+    rows = conn.execute(
+        'SELECT * FROM intents WHERE group_no = ? ORDER BY id ASC', (group_no,)
+    ).fetchall()
+    conn.close()
+    return rows
+
+
+# ---------------- 商品评价 ----------------
+def has_reviewed(order_id):
+    conn = get_conn()
+    row = conn.execute('SELECT id FROM reviews WHERE order_id = ?', (order_id,)).fetchone()
+    conn.close()
+    return bool(row)
+
+
+def create_review(order_id, goods_id, goods_name, rating, content, client_key, name):
+    """写一条评价。返回 (ok, 错误信息)。"""
+    if not (1 <= int(rating) <= 5):
+        return False, '评分必须是 1 到 5 星'
+    if has_reviewed(order_id):
+        return False, '这笔订单已经评价过了'
+    conn = get_conn()
+    try:
+        conn.execute(
+            'INSERT INTO reviews (order_id, goods_id, goods_name, rating, content, '
+            'client_key, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            (order_id, goods_id, goods_name, int(rating), str(content or '')[:500],
+             client_key or '', str(name or '')[:40],
+             time.strftime('%Y-%m-%d %H:%M:%S'))
+        )
+        conn.commit()
+        return True, ''
+    except sqlite3.IntegrityError:
+        return False, '这笔订单已经评价过了'
+    finally:
+        conn.close()
+
+
+def reviews_for_goods(goods_id, limit=30):
+    conn = get_conn()
+    rows = conn.execute(
+        'SELECT * FROM reviews WHERE goods_id = ? ORDER BY id DESC LIMIT ?',
+        (goods_id, int(limit))).fetchall()
+    conn.close()
+    return rows
+
+
+def review_summary():
+    """每个品种的星级汇总：{goodsId: {'avg': 4.5, 'count': 12}}"""
+    conn = get_conn()
+    rows = conn.execute(
+        'SELECT goods_id, AVG(rating) AS avg_rating, COUNT(*) AS cnt '
+        'FROM reviews GROUP BY goods_id').fetchall()
+    conn.close()
+    return {r['goods_id']: {'avg': round(float(r['avg_rating']), 1), 'count': r['cnt']}
+            for r in rows}
 
 
 def list_intents(page=1, size=PAGE_SIZE_DEFAULT, only_uncontacted=False, q=''):
@@ -693,6 +820,8 @@ def public_order(d):
         'eta': d['eta'] or '',
         'statusUpdatedAt': d['status_updated_at'] or '',
         'completedBy': d['completed_by'] or '',
+        'groupNo': (d['group_no'] if 'group_no' in d.keys() else '') or '',
+        'reviewed': has_reviewed(d['id']),
     }
 
 
@@ -1166,6 +1295,35 @@ class Handler(BaseHTTPRequestHandler):
             })
             return
 
+        # 全部品种的星级汇总（首页显示用）
+        if path == '/api/reviews/summary':
+            summary = review_summary()
+            self._send(200, {'ok': True, 'summary': summary})
+            return
+
+        # 某个品种的评价列表
+        if path == '/api/reviews':
+            goods_id = qs.get('goodsId', [''])[0].strip()
+            if not goods_id:
+                self._send(400, {'ok': False, 'error': '缺少 goodsId'})
+                return
+            rows = reviews_for_goods(goods_id)
+            items = [{
+                'rating': r['rating'],
+                'content': r['content'] or '',
+                'name': mask_name(r['name']),
+                'createdAt': r['created_at'] or '',
+            } for r in rows]
+            avg = round(sum(r['rating'] for r in rows) / len(rows), 1) if rows else 0
+            self._send(200, {
+                'ok': True,
+                'goodsId': goods_id,
+                'avg': avg,
+                'count': len(items),
+                'items': items,
+            })
+            return
+
         # 客户查自己的订单（公开接口，凭设备 key）
         if path == '/api/my-orders':
             key = qs.get('key', [''])[0].strip()
@@ -1198,6 +1356,35 @@ class Handler(BaseHTTPRequestHandler):
 
             self._send(200, {'ok': True, 'order': public_order(row),
                              'flow': STATUS_FLOW, 'version': ORDER_VERSION})
+            return
+
+        # 按批次号取整单（购物车一次买多个品种）
+        if path == '/api/order-group':
+            group = qs.get('group', [''])[0].strip()
+            key = qs.get('key', [''])[0].strip()
+            phone = qs.get('phone', [''])[0].strip()
+            name = qs.get('name', [''])[0].strip()
+
+            rows = orders_by_group(group)
+            if not rows:
+                self._send(404, {'ok': False, 'error': '没有这个订单批次'})
+                return
+            if not order_matches(rows[0], key, phone, name):
+                self._send(403, {'ok': False, 'error': '无权查看这个订单'})
+                return
+
+            items = [public_order(r) for r in rows]
+            total = round(sum(float(r['total_price'] or 0) for r in rows), 2)
+            qty_total = round(sum(float(r['qty'] or 0) for r in rows), 2)
+            self._send(200, {
+                'ok': True,
+                'groupNo': group,
+                'items': items,
+                'total': total,
+                'qtyTotal': qty_total,
+                'flow': STATUS_FLOW,
+                'version': ORDER_VERSION,
+            })
             return
 
         # 长轮询：挂起等待订单变化，一有变化立刻返回
@@ -1379,6 +1566,39 @@ class Handler(BaseHTTPRequestHandler):
             if len(address) < 5:
                 self._send(400, {'ok': False, 'error': '请填写完整的收货地址'})
                 return
+
+            # ---- 购物车结算：一次买多个品种 ----
+            items = data.get('items')
+            if isinstance(items, list) and items:
+                prices_now = get_prices()
+                lines = []
+                for it in items:
+                    try:
+                        gid = str(it.get('goodsId', ''))
+                        q = float(it.get('qty', 0) or 0)
+                    except Exception:
+                        continue
+                    if q <= 0 or gid not in prices_now:
+                        continue
+                    lines.append((gid, q, it))
+
+                if not lines:
+                    self._send(400, {'ok': False, 'error': '购物车是空的，或商品无效'})
+                    return
+
+                result = save_cart_order(data, self.client_ip(), lines, prices_now)
+                print('  购物车下单 %s：%d 个品种，合计 ¥%.2f'
+                      % (result['groupNo'], len(result['ids']), result['total']))
+                self._send(200, {
+                    'ok': True,
+                    'groupNo': result['groupNo'],
+                    'ids': result['ids'],
+                    'id': result['ids'][0] if result['ids'] else 0,
+                    'total': result['total'],
+                    'duplicated': result['duplicated'],
+                })
+                return
+
             try:
                 if float(qty) <= 0:
                     raise ValueError
@@ -1446,6 +1666,38 @@ class Handler(BaseHTTPRequestHandler):
 
             update_order(oid, status='completed', completed_by='customer')
             print('  客户确认收货 #%d' % oid)
+            self._send(200, {'ok': True, 'id': oid})
+            return
+
+        # 客户评价商品（订单必须已完成，每单一次）
+        if path == '/api/review':
+            try:
+                oid = int(data.get('orderId'))
+                rating = int(data.get('rating'))
+            except Exception:
+                self._send(400, {'ok': False, 'error': '订单号或评分不合法'})
+                return
+
+            key = str(data.get('key', '') or '').strip()
+            row = get_order_by_id(oid)
+            if not row:
+                self._send(404, {'ok': False, 'error': '订单不存在'})
+                return
+            if not order_matches(row, key, None, None):
+                self._send(403, {'ok': False, 'error': '无权评价这个订单'})
+                return
+            if (row['status'] or '') != 'completed':
+                self._send(409, {'ok': False, 'error': '订单完成后才能评价'})
+                return
+
+            ok, err = create_review(
+                oid, row['goods_id'], row['goods_name'], rating,
+                str(data.get('content', '') or ''), key, row['name'] or '')
+            if not ok:
+                self._send(409, {'ok': False, 'error': err})
+                return
+
+            print('  收到评价 #%d %d 星' % (oid, rating))
             self._send(200, {'ok': True, 'id': oid})
             return
 

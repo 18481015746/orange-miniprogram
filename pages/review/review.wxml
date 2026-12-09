@@ -1,0 +1,23 @@
+<view class="page">
+  <view class="card product-card">
+    <view class="goods-name">{{goodsName}}</view>
+    <view class="subtitle">这笔订单已完成，来给个评价吧</view>
+  </view>
+
+  <view class="card rating-card">
+    <view class="stars">
+      <block wx:for="{{[1, 2, 3, 4, 5]}}" wx:key="*this">
+        <text class="star {{item <= rating ? 'active' : ''}}" data-rating="{{item}}" bindtap="selectRating">{{item <= rating ? '★' : '☆'}}</text>
+      </block>
+    </view>
+    <view class="rating-label">{{rating === 1 ? '很差' : rating === 2 ? '一般' : rating === 3 ? '还行' : rating === 4 ? '满意' : '很好'}}</view>
+  </view>
+
+  <view class="card content-card">
+    <textarea class="content-input" value="{{content}}" maxlength="200" placeholder="说说这次的口感、新鲜度、包装…" bindinput="onContentInput"></textarea>
+    <view class="counter">{{content.length}}/200</view>
+  </view>
+
+  <view wx:if="{{error}}" class="error">{{error}}</view>
+  <button class="submit-button" loading="{{submitting}}" disabled="{{submitting}}" bindtap="submitReview">{{submitting ? '提交中…' : '提交评价'}}</button>
+</view>

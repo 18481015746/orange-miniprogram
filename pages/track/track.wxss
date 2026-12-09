@@ -241,3 +241,10 @@
   font-size: 21rpx;
   color: #B5A899;
 }
+
+/* 去评价按钮：黄色，和确认收货区分 */
+.review-btn {
+  background: #FFC300;
+  color: #3A2E00;
+  box-shadow: 0 6rpx 20rpx rgba(255, 195, 0, 0.28);
+}

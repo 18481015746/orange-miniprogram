@@ -1,0 +1,47 @@
+<view class="page">
+  <view class="user-card">
+    <view class="avatar">橘</view>
+    <view class="user-info">
+      <view class="user-name">山里红果园</view>
+      <view class="welcome">欢迎回来</view>
+    </view>
+    <view class="phone">{{phone}}</view>
+  </view>
+  <view class="card order-card">
+    <view class="section-title">我的订单</view>
+    <view class="order-grid">
+      <view class="order-entry" data-filter="all" bindtap="goOrders">
+        <view class="order-icon">付<text wx:if="{{counts.unpaid}}" class="badge">{{counts.unpaid}}</text></view>
+        <view class="order-label">待付款</view>
+      </view>
+      <view class="order-entry" data-filter="toShip" bindtap="goOrders">
+        <view class="order-icon">发<text wx:if="{{counts.toShip}}" class="badge">{{counts.toShip}}</text></view>
+        <view class="order-label">待发货</view>
+      </view>
+      <view class="order-entry" data-filter="toReceive" bindtap="goOrders">
+        <view class="order-icon">收<text wx:if="{{counts.toReceive}}" class="badge">{{counts.toReceive}}</text></view>
+        <view class="order-label">待收货</view>
+      </view>
+      <view class="order-entry" data-filter="toReview" bindtap="goOrders">
+        <view class="order-icon">评<text wx:if="{{counts.toReview}}" class="badge">{{counts.toReview}}</text></view>
+        <view class="order-label">待评价</view>
+      </view>
+      <view class="order-entry" data-filter="afterSale" bindtap="goOrders">
+        <view class="order-icon">售<text wx:if="{{counts.afterSale}}" class="badge">{{counts.afterSale}}</text></view>
+        <view class="order-label">售后</view>
+      </view>
+    </view>
+  </view>
+  <view class="card feature-card">
+    <view class="feature-row" bindtap="manageAddress">
+      <text class="feature-icon">址</text><text class="feature-label">收货地址</text><text class="arrow">></text>
+    </view>
+    <view class="feature-row" bindtap="contactShop">
+      <text class="feature-icon">电</text><text class="feature-label">联系商家</text><text class="arrow">></text>
+    </view>
+    <view class="feature-row" bindtap="showAbout">
+      <text class="feature-icon">树</text><text class="feature-label">关于我们</text><text class="arrow">></text>
+    </view>
+  </view>
+  <view class="footer">山里红果园 · 产地直发</view>
+</view>

@@ -1,0 +1,49 @@
+<view class="page">
+
+  <!-- 空状态 -->
+  <view wx:if="{{empty}}" class="empty">
+    <view class="empty-icon">🛒</view>
+    <view class="empty-title">购物车还是空的</view>
+    <view class="empty-text">去挑几样柑橘吧</view>
+    <view class="empty-btn" bindtap="goShopping">去逛逛</view>
+  </view>
+
+  <!-- 有商品 -->
+  <block wx:else>
+    <view class="list-head">
+      <text>共 {{count}} 件</text>
+      <text class="clear-btn" bindtap="onClear">清空</text>
+    </view>
+
+    <view class="cart-item" wx:for="{{items}}" wx:key="id">
+      <image class="item-thumb" src="{{item.image}}" mode="aspectFill"
+             data-id="{{item.id}}" bindtap="goDetail" />
+      <view class="item-main">
+        <view class="item-name" data-id="{{item.id}}" bindtap="goDetail">{{item.name}}</view>
+        <view class="item-price">¥{{item.price}}<text class="item-unit">/{{item.unit}}</text></view>
+        <view class="item-bottom">
+          <view class="stepper">
+            <view class="step-btn" data-id="{{item.id}}" catchtap="onDec">−</view>
+            <view class="step-num">{{item.qty}}</view>
+            <view class="step-btn" data-id="{{item.id}}" catchtap="onInc">+</view>
+          </view>
+          <view class="item-del" data-id="{{item.id}}" data-name="{{item.name}}"
+                catchtap="onRemove">删除</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="bottom-space"></view>
+  </block>
+
+  <!-- 底部结算条 -->
+  <view class="checkout-bar" wx:if="{{!empty}}">
+    <view class="total-box">
+      <text class="total-label">合计</text>
+      <text class="total-price">¥{{total}}</text>
+      <text class="total-count">（{{count}} 件）</text>
+    </view>
+    <view class="checkout-btn" bindtap="goCheckout">去结算</view>
+  </view>
+
+</view>

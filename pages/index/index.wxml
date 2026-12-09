@@ -1,83 +1,56 @@
 <view class="page">
-
-  <view class="hero">
-    <view class="hero-tag">产地直发</view>
-    <view class="hero-name">{{shop.name}}</view>
-    <view class="hero-slogan">{{shop.slogan}}</view>
+  <view class="top-area">
+    <view class="location"><text class="location-icon">⌖</text><text>武鸣 · 产地直发</text></view>
+    <view class="search-box" bindtap="showSearchTip"><text class="search-icon">⌕</text><text class="search-placeholder">搜索柑橘品种</text></view>
   </view>
-
-  <view class="features">
-    <view class="feature" wx:for="{{shop.features}}" wx:key="title">
-      <view class="feature-icon">{{item.icon}}</view>
-      <view class="feature-title">{{item.title}}</view>
-      <view class="feature-text">{{item.text}}</view>
-    </view>
+  <view class="shop-card card">
+    <view class="shop-title-row"><text class="shop-name">{{shop.name}}</text><text class="shop-score">★ 4.9分</text></view>
+    <view class="shop-sales">月售 3000+ · <text>产地直发</text></view>
+    <view class="feature-tags"><text>产地直发</text><text>坏果包赔</text><text>当日采摘</text></view>
+    <view class="delivery">配送信息：产地直发 · 预计 2-3 天到达</view>
   </view>
-
-  <view class="orders-entry" bindtap="goOrders">
-    <view class="orders-entry-left">
-      <text class="orders-entry-icon">单</text>
-      <text class="orders-entry-text">我的订单</text>
-    </view>
-    <view class="orders-entry-right">
-      <text class="orders-entry-sub">查看进度</text>
-      <text class="orders-entry-arrow">›</text>
-    </view>
-  </view>
-
-  <view class="section-title">当季品种</view>
-
-  <view
-    wx:for="{{goods}}"
-    wx:key="id"
-    class="goods card"
-    data-id="{{item.id}}"
-    bindtap="goDetail"
-  >
+  <view class="section-title">当季好货</view>
+  <view wx:for="{{goods}}" wx:key="id" class="goods-card card" data-id="{{item.id}}" bindtap="goDetail">
     <image class="goods-thumb" src="{{item.image}}" mode="aspectFill" lazy-load />
     <view class="goods-main">
-      <view class="goods-head">
-        <text class="goods-name">{{item.name}}</text>
-        <text class="goods-tag">{{item.tag}}</text>
-      </view>
-      <view class="goods-meta">{{item.origin}} · {{item.season}}</view>
+      <view class="goods-head"><text class="goods-name">{{item.name}}</text><text class="goods-tag">{{item.tag}}</text></view>
+      <view class="goods-rating" wx:if="{{item.reviewCount}}"><text class="rating-star">★</text><text class="rating-avg">{{item.avgRating}}</text><text class="rating-count">（{{item.reviewCount}} 条评价）</text></view>
+      <view class="goods-spec">{{item.spec}}</view>
       <view class="goods-bottom">
-        <view class="price">
-          <text class="price-num">{{item.price}}</text>
-          <text class="price-unit">元/{{item.unit}}</text>
+        <view class="price"><text class="price-symbol">¥</text><text class="price-num">{{item.price}}</text><text class="price-unit">/{{item.unit}}</text></view>
+        <view class="stepper" wx:if="{{qtyMap[item.id]}}">
+          <view class="step-btn" data-id="{{item.id}}" catchtap="onDec">−</view>
+          <text class="step-num">{{qtyMap[item.id]}}</text>
+          <view class="step-btn" data-id="{{item.id}}" catchtap="onAdd">+</view>
         </view>
-        <view class="goods-arrow">›</view>
+        <view class="add-button" wx:else data-id="{{item.id}}" catchtap="onAdd">+</view>
       </view>
     </view>
   </view>
+  <view class="service-card card">
+    <view class="service-row"><text class="service-desc">{{shop.slogan}}</text><text class="orders-link" bindtap="goOrders">我的订单 →</text></view>
+    <view class="service-actions"><button class="service-button" bindtap="callPhone">联系店家</button><button class="service-button primary" bindtap="goOrder">立即下单</button><button class="service-button" bindtap="copyWechat">复制微信</button></view>
+  </view>
+  <view class="bottom-space"></view>
 
-  <view class="section-title">关于果园</view>
-  <view class="shop card">
-    <view class="shop-desc">{{shop.desc}}</view>
-    <view class="divider"></view>
-    <view class="shop-row">
-      <text class="shop-label">联系人</text>
-      <text class="shop-value">{{shop.owner}}</text>
-    </view>
-    <view class="shop-row" bindtap="callPhone">
-      <text class="shop-label">联系电话</text>
-      <text class="shop-value orange">{{shop.phone}}</text>
-    </view>
-    <view class="shop-row" bindtap="copyWechat">
-      <text class="shop-label">微信</text>
-      <text class="shop-value orange">{{shop.wechat}}（点击复制）</text>
-    </view>
-    <view class="shop-row">
-      <text class="shop-label">地址</text>
-      <text class="shop-value">{{shop.address}}</text>
-    </view>
+  <view wx:if="{{cartCount > 0}}" class="cart-bar">
+    <view class="cart-bar-info" catchtap="openSheet"><view class="cart-icon">🛒<text class="cart-badge">{{cartCount}}</text></view><text class="cart-total">¥{{cartTotal}}</text></view>
+    <view class="checkout-button" catchtap="goCartOrder">去结算</view>
   </view>
 
-  <view class="notice">{{shop.priceNote}}。最终价格与规格以商家确认为准。</view>
-
-  <view class="bottom-bar">
-    <view class="bar-call" bindtap="callPhone">电话</view>
-    <view class="bar-order" bindtap="goOrder">立即预订</view>
+  <view wx:if="{{showSheet}}" class="sheet-layer">
+    <view class="sheet-mask" catchtap="closeSheet" catchtouchmove="noop"></view>
+    <view class="cart-sheet" catchtap="noop" catchtouchmove="noop">
+      <view class="sheet-header"><text>已选商品</text><text class="clear-cart" catchtap="clearCart">清空</text></view>
+      <scroll-view class="sheet-list" scroll-y="true">
+        <view wx:for="{{cartItems}}" wx:key="id" class="sheet-item">
+          <view class="sheet-item-info"><text class="sheet-item-name">{{item.name}}</text><text class="sheet-item-price">¥{{item.price}}/{{item.unit}}</text></view>
+          <view class="stepper sheet-stepper">
+            <view class="step-btn" data-id="{{item.id}}" catchtap="onDec">−</view><text class="step-num">{{item.qty}}</text><view class="step-btn" data-id="{{item.id}}" catchtap="onAdd">+</view>
+          </view>
+        </view>
+      </scroll-view>
+      <view class="sheet-footer"><text class="sheet-total">合计 <text>¥{{cartTotal}}</text></text><view class="checkout-button" catchtap="goCartOrder">去结算</view></view>
+    </view>
   </view>
-
 </view>

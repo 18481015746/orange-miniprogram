@@ -3,8 +3,10 @@
     "pages/index/index",
     "pages/detail/detail",
     "pages/order/order",
+    "pages/profile/profile",
     "pages/orders/orders",
-    "pages/track/track"
+    "pages/track/track",
+    "pages/review/review"
   ],
   "window": {
     "navigationBarTitleText": "山里红果园",
@@ -14,5 +16,15 @@
     "backgroundTextStyle": "light"
   },
   "style": "v2",
+  "tabBar": {
+    "color": "#999999",
+    "selectedColor": "#FFB300",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "black",
+    "list": [
+      { "pagePath": "pages/index/index", "text": "首页" },
+      { "pagePath": "pages/profile/profile", "text": "我的" }
+    ]
+  },
   "sitemapLocation": "sitemap.json"
 }

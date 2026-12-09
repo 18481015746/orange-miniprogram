@@ -1,0 +1,108 @@
+.page {
+  min-height: 100vh;
+  box-sizing: border-box;
+  padding: 32rpx 24rpx 48rpx;
+  background: #F5F5F5;
+}
+
+.card {
+  margin-bottom: 24rpx;
+  padding: 32rpx;
+  background: #FFFFFF;
+  border-radius: 20rpx;
+  box-sizing: border-box;
+}
+
+.goods-name {
+  overflow: hidden;
+  color: #222222;
+  font-size: 40rpx;
+  font-weight: 700;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subtitle {
+  margin-top: 12rpx;
+  color: #999999;
+  font-size: 26rpx;
+  line-height: 1.5;
+}
+
+.rating-card {
+  text-align: center;
+}
+
+.stars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 104rpx;
+}
+
+.star {
+  margin: 0 8rpx;
+  color: #DDD;
+  font-size: 72rpx;
+  line-height: 1;
+}
+
+.star.active {
+  color: #FFC300;
+}
+
+.rating-label {
+  margin-top: 12rpx;
+  color: #666666;
+  font-size: 28rpx;
+}
+
+.content-card {
+  position: relative;
+  height: 300rpx;
+  padding-bottom: 64rpx;
+}
+
+.content-input {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  color: #333333;
+  font-size: 28rpx;
+  line-height: 1.6;
+}
+
+.counter {
+  position: absolute;
+  right: 32rpx;
+  bottom: 24rpx;
+  color: #AAAAAA;
+  font-size: 24rpx;
+}
+
+.error {
+  margin: 8rpx 16rpx 16rpx;
+  color: #E64340;
+  font-size: 26rpx;
+  line-height: 1.5;
+}
+
+.submit-button {
+  height: 88rpx;
+  padding: 0;
+  border: none;
+  border-radius: 44rpx;
+  background: #FFC300;
+  color: #333333;
+  font-size: 32rpx;
+  line-height: 88rpx;
+}
+
+.submit-button::after {
+  border: none;
+}
+
+.submit-button[disabled] {
+  opacity: 0.7;
+}

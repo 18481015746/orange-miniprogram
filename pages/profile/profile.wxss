@@ -1,0 +1,63 @@
+page {
+  background: #F5F5F5;
+}
+
+.page {
+  min-height: 100vh;
+  padding-bottom: 48rpx;
+  box-sizing: border-box;
+  color: #333;
+}
+
+.user-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 250rpx;
+  padding: 42rpx 40rpx 38rpx;
+  box-sizing: border-box;
+  color: #FFF;
+  background: linear-gradient(135deg, #FFC300, #FFB300);
+}
+
+.avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 112rpx;
+  height: 112rpx;
+  margin-right: 26rpx;
+  border: 4rpx solid rgba(255, 255, 255, .8);
+  border-radius: 50%;
+  color: #F39800;
+  background: #FFF9DF;
+  font-size: 52rpx;
+  font-weight: bold;
+}
+
+.user-name { font-size: 38rpx; font-weight: bold; }
+.welcome { margin-top: 10rpx; font-size: 25rpx; opacity: .9; }
+.phone { position: absolute; right: 40rpx; bottom: 32rpx; font-size: 23rpx; opacity: .9; }
+
+.card {
+  margin: 24rpx 24rpx 0;
+  border-radius: 20rpx;
+  background: #FFF;
+  box-shadow: 0 6rpx 20rpx rgba(165, 114, 0, .08);
+}
+
+.order-card { padding: 28rpx 18rpx 26rpx; }
+.section-title { padding: 0 14rpx 22rpx; font-size: 30rpx; font-weight: bold; }
+.order-grid { display: flex; justify-content: space-around; }
+.order-entry { width: 20%; text-align: center; }
+.order-icon { position: relative; display: inline-block; font-size: 46rpx; line-height: 64rpx; }
+.badge { position: absolute; top: -6rpx; right: -18rpx; min-width: 28rpx; height: 28rpx; padding: 0 7rpx; box-sizing: border-box; border-radius: 18rpx; color: #FFF; background: #F04B38; font-size: 18rpx; line-height: 28rpx; text-align: center; }
+.order-label { margin-top: 8rpx; color: #555; font-size: 24rpx; }
+
+.feature-card { padding: 0 28rpx; }
+.feature-row { display: flex; align-items: center; height: 104rpx; border-bottom: 1rpx solid #F1F1F1; }
+.feature-row:last-child { border-bottom: 0; }
+.feature-icon { width: 58rpx; font-size: 34rpx; }
+.feature-label { flex: 1; font-size: 29rpx; }
+.arrow { color: #B9B9B9; font-size: 42rpx; font-weight: 300; }
+.footer { margin-top: 60rpx; color: #AAA; font-size: 22rpx; text-align: center; }

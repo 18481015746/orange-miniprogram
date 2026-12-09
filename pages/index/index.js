@@ -1,23 +1,109 @@
 const { SHOP, GOODS } = require('../../utils/goods')
+const { API_BASE } = require('../../utils/config')
 const prices = require('../../utils/prices')
+const cart = require('../../utils/cart')
 
 Page({
   data: {
     shop: SHOP,
-    goods: prices.withCachedPrices(GOODS)
+    goods: prices.withCachedPrices(GOODS),
+    qtyMap: {},
+    cartItems: [],
+    cartCount: 0,
+    cartTotal: '0.00',
+    showSheet: false
   },
 
   onLoad() {
-    // 拉服务端最新价格，失败就继续用本地缓存
-    prices.refresh(GOODS, (err, list) => {
-      if (!err) this.setData({ goods: list })
-    })
+    this.refreshCart()
+    this.refreshPrices()
   },
 
   onShow() {
+    this.refreshCart()
+    this.refreshPrices()
+  },
+
+  refreshPrices() {
     prices.refresh(GOODS, (err, list) => {
-      if (!err) this.setData({ goods: list })
+      if (!err) {
+        this.setData({ goods: list }, () => this.refreshReviews())
+      } else {
+        this.refreshReviews()
+      }
     })
+  },
+
+  // 拉每个品种的平均星级，显示在商品旁边
+  refreshReviews() {
+    wx.request({
+      url: API_BASE + '/api/reviews/summary',
+      success: (res) => {
+        if (res.statusCode !== 200 || !res.data || !res.data.ok) return
+        const summary = res.data.summary || {}
+        const goods = this.data.goods.map(g => Object.assign({}, g, {
+          avgRating: summary[g.id] ? summary[g.id].avg : 0,
+          reviewCount: summary[g.id] ? summary[g.id].count : 0
+        }))
+        this.setData({ goods })
+      }
+    })
+  },
+
+  refreshCart() {
+    const items = cart.getItems()
+    const qtyMap = {}
+    items.forEach(item => {
+      qtyMap[item.id] = Number(item.qty) || 0
+    })
+    this.setData({
+      qtyMap,
+      cartItems: items,
+      cartCount: cart.count(),
+      cartTotal: cart.total().toFixed(2)
+    })
+    cart.syncBadge()
+  },
+
+  findGoods(id) {
+    return this.data.goods.filter(item => item.id === id)[0] ||
+      GOODS.filter(item => item.id === id)[0]
+  },
+
+  onAdd(e) {
+    const id = e.currentTarget.dataset.id
+    const goods = this.findGoods(id) || this.data.cartItems.filter(item => item.id === id)[0]
+    if (!goods) return
+    cart.add(goods)
+    this.refreshCart()
+  },
+
+  onDec(e) {
+    cart.dec(e.currentTarget.dataset.id)
+    this.refreshCart()
+  },
+
+  addToCart(e) {
+    this.onAdd(e)
+  },
+
+  openSheet() {
+    this.setData({ showSheet: true })
+  },
+
+  closeSheet() {
+    this.setData({ showSheet: false })
+  },
+
+  noop() {},
+
+  clearCart() {
+    cart.clear()
+    this.refreshCart()
+  },
+
+  goCartOrder() {
+    wx.navigateTo({ url: '/pages/order/order?from=cart' })
   },
 
   goDetail(e) {
@@ -31,7 +117,11 @@ Page({
   },
 
   goOrders() {
-    wx.navigateTo({ url: '/pages/orders/orders' })
+    wx.switchTab({ url: '/pages/profile/profile' })
+  },
+
+  showSearchTip() {
+    wx.showToast({ title: '搜索功能即将开放', icon: 'none' })
   },
 
   callPhone() {

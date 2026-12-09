@@ -3,12 +3,16 @@ const { API_BASE } = require('../../utils/config')
 const queue = require('../../utils/queue')
 const device = require('../../utils/device')
 const prices = require('../../utils/prices')
+const cart = require('../../utils/cart')
 
 Page({
   data: {
     shop: SHOP,
     goodsList: prices.withCachedPrices(GOODS),
     goodsIndex: 0,
+    cartMode: false,
+    cartItems: [],
+    cartTotal: '0.00',
     form: {
       name: '',
       phone: '',
@@ -29,6 +33,17 @@ Page({
   },
 
   onLoad(options) {
+    // 从购物车进来：结算多件商品
+    if (options.from === 'cart') {
+      const items = cart.getItems()
+      this.setData({
+        cartMode: true,
+        cartItems: items,
+        cartTotal: cart.total().toFixed(2),
+        totalPrice: cart.total().toFixed(2)
+      })
+    }
+
     if (options.goodsId) {
       const idx = GOODS.findIndex(g => g.id === options.goodsId)
       if (idx >= 0) {
@@ -45,12 +60,37 @@ Page({
 
   // 单价 × 数量 = 合计（运费包邮）
   recompute() {
+    if (this.data.cartMode) {
+      const items = this.data.cartItems || []
+      const sum = items.reduce(
+        (a, i) => a + (Number(i.price) || 0) * (Number(i.qty) || 0), 0)
+      const total = Math.round(sum * 100) / 100
+      this.setData({ cartTotal: total.toFixed(2), totalPrice: total.toFixed(2) })
+      return
+    }
     const goods = this.data.goodsList[this.data.goodsIndex]
     const unit = Number(goods && goods.price) || 0
     const qty = Number(this.data.form.qty) || 0
     this.setData({
       unitPrice: unit,
       totalPrice: (unit * qty).toFixed(2)
+    })
+  },
+
+  // 购物车里加减，直接改本地购物车再刷新
+  onCartInc(e) {
+    cart.inc(e.currentTarget.dataset.id)
+    this.setData({ cartItems: cart.getItems() }, () => this.recompute())
+  },
+
+  onCartDec(e) {
+    cart.dec(e.currentTarget.dataset.id)
+    const items = cart.getItems()
+    this.setData({ cartItems: items }, () => {
+      this.recompute()
+      if (!items.length) {
+        wx.showToast({ title: '购物车空了', icon: 'none' })
+      }
     })
   },
 
@@ -93,8 +133,86 @@ Page({
     if (!/^1\d{10}$/.test(f.phone.trim())) return '请填写 11 位手机号'
     if (!f.region || f.region.length < 3) return '请选择所在地区'
     if (!f.detail || f.detail.trim().length < 3) return '请填写详细地址（街道、门牌号）'
-    if (!f.qty || Number(f.qty) <= 0) return '请填写预订数量'
+    if (this.data.cartMode) {
+      if (!this.data.cartItems.length) return '购物车是空的'
+    } else if (!f.qty || Number(f.qty) <= 0) {
+      return '请填写预订数量'
+    }
     return ''
+  },
+
+  // 购物车模式：一次提交多个品种
+  submitCart() {
+    const f = this.data.form
+    // 发给后端的只带 goodsId + qty，价格由服务端算
+    const items = this.data.cartItems.map(i => ({
+      goodsId: i.id,
+      qty: Number(i.qty)
+    }))
+    // 页面上展示用（带名称和单价）
+    const displayItems = this.data.cartItems.map(i => ({
+      goodsId: i.id,
+      goodsName: i.name,
+      qty: Number(i.qty),
+      unit: i.unit,
+      price: i.price
+    }))
+    if (!items.length) {
+      this.setData({ submitting: false, error: '购物车是空的' })
+      return
+    }
+
+    const record = {
+      id: 'c' + Date.now(),
+      items: displayItems,
+      name: f.name.trim(),
+      phone: f.phone.trim(),
+      date: f.date,
+      note: f.note.trim(),
+      address: (f.region || []).join(' ') + ' ' + (f.detail || '').trim(),
+      totalPrice: Number(this.data.cartTotal),
+      clientKey: device.getKey(),
+      createdAt: new Date().toISOString()
+    }
+
+    wx.showLoading({ title: '提交中', mask: true })
+    wx.request({
+      url: API_BASE + '/api/intents',
+      method: 'POST',
+      header: { 'content-type': 'application/json' },
+      data: {
+        id: record.id,
+        items: items,
+        name: record.name,
+        phone: record.phone,
+        date: record.date,
+        note: record.note,
+        address: record.address,
+        clientKey: record.clientKey
+      },
+      success: (res) => {
+        wx.hideLoading()
+        this.setData({ submitting: false })
+        if (res.statusCode === 200 && res.data && res.data.ok) {
+          cart.clear()
+          cart.syncBadge()
+          this.setData({
+            submitted: true,
+            offline: false,
+            record: Object.assign({ isCart: true }, record),
+            cartItems: []
+          })
+        } else {
+          this.setData({
+            error: (res.data && res.data.error) || ('服务器返回 ' + res.statusCode)
+          })
+        }
+      },
+      fail: () => {
+        wx.hideLoading()
+        this.setData({ submitting: false, error: '没连上服务器，请稍后重试' })
+      }
+    })
   },
 
   submit() {
@@ -108,6 +226,12 @@ Page({
     }
 
     this.setData({ submitting: true })
+
+    if (this.data.cartMode) {
+      this.submitCart()
+      return
+    }
+
     const goods = this.data.goodsList[this.data.goodsIndex]
     const record = {
       id: 'o' + Date.now(),
@@ -167,6 +291,11 @@ Page({
   },
 
   reset() {
+    if (this.data.cartMode) {
+      // 购物车结算完，回首页重新逛
+      wx.switchTab({ url: '/pages/index/index' })
+      return
+    }
     this.setData({
       submitted: false,
       submitting: false,
@@ -183,6 +312,7 @@ Page({
   },
 
   goMyOrders() {
-    wx.navigateTo({ url: '/pages/orders/orders' })
+    // orders 已经是 tabBar 页面，只能用 switchTab
+    wx.switchTab({ url: '/pages/orders/orders' })
   }
 })

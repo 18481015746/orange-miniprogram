@@ -40,6 +40,25 @@
   </view>
 
   <view class="block card">
+    <view class="block-title">
+      客户评价
+      <text class="review-summary" wx:if="{{reviewCount}}">★ {{reviewAvg}} · {{reviewCount}} 条</text>
+      <text class="review-summary" wx:else>暂无评价</text>
+    </view>
+    <block wx:if="{{reviews.length}}">
+      <view class="review-item" wx:for="{{reviews}}" wx:key="index">
+        <view class="review-head">
+          <text class="review-name">{{item.name || '匿名'}}</text>
+          <text class="review-stars">{{item.stars}}</text>
+        </view>
+        <view class="review-text" wx:if="{{item.content}}">{{item.content}}</view>
+        <view class="review-time">{{item.createdAt}}</view>
+      </view>
+    </block>
+    <view class="review-empty" wx:else>还没有人评价，买过之后可以来打分</view>
+  </view>
+
+  <view class="block card">
     <view class="block-title">储存建议</view>
     <view class="storage">{{goods.storage}}</view>
   </view>
@@ -50,6 +69,7 @@
 
   <view class="bottom-bar">
     <view class="bar-call" bindtap="callPhone">电话咨询</view>
+    <view class="bar-cart" bindtap="addToCart">加入购物车</view>
     <view class="bar-order" bindtap="goOrder">立即预订</view>
   </view>
 

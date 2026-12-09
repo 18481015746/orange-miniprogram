@@ -230,3 +230,64 @@
 .actions .btn-primary {
   flex: 1;
 }
+
+/* ---- 购物车结算模式 ---- */
+.cart-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18rpx 0;
+  border-bottom: 1px solid #F3EDE4;
+}
+
+.cart-row:last-of-type {
+  border-bottom: 0;
+}
+
+.cart-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 28rpx;
+  color: #2B2118;
+}
+
+.cart-spec {
+  margin-top: 6rpx;
+  font-size: 23rpx;
+  color: #9C8F82;
+}
+
+.cart-stepper {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-left: 16rpx;
+}
+
+.step-btn {
+  width: 52rpx;
+  height: 52rpx;
+  line-height: 48rpx;
+  text-align: center;
+  font-size: 32rpx;
+  color: #8A7A68;
+  background: #F7F2EA;
+  border-radius: 50%;
+}
+
+.step-num {
+  min-width: 64rpx;
+  text-align: center;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #2B2118;
+}
+
+.cart-empty {
+  padding: 30rpx 0;
+  text-align: center;
+  font-size: 25rpx;
+  color: #B5A899;
+}

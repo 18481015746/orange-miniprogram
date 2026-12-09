@@ -12,18 +12,35 @@ const STATUS_COLOR = {
 
 const CLOSED = ['completed', 'cancelled']
 
+const FILTERS = ['all', 'toShip', 'toReceive', 'toReview', 'afterSale']
+
+function matchFilter(order, filter) {
+  const st = order.status
+  if (filter === 'toShip') return st === 'submitted' || st === 'confirmed'
+  if (filter === 'toReceive') return st === 'shipped' || st === 'arrived'
+  if (filter === 'toReview') return st === 'completed' && !order.reviewed
+  if (filter === 'afterSale') return st === 'cancelled'
+  return true
+}
+
 Page({
   data: {
     orders: [],
     shown: [],
-    tab: 'active',
-    activeCount: 0,
-    historyCount: 0,
+    filter: 'all',
+    counts: { all: 0, toShip: 0, toReceive: 0, toReview: 0, afterSale: 0 },
     loading: true,
     error: '',
     showFind: false,
     findPhone: '',
     findName: ''
+  },
+
+  onLoad(options) {
+    const f = (options && options.filter) || 'all'
+    if (FILTERS.indexOf(f) >= 0) {
+      this.setData({ filter: f })
+    }
   },
 
   onShow() {
@@ -54,20 +71,21 @@ Page({
     })
   },
 
-  // 进行中 / 历史订单
+  // 按状态筛选，并统计每个分类的数量
   applyTab() {
     const all = this.data.orders || []
-    const active = all.filter(function (o) { return CLOSED.indexOf(o.status) < 0 })
-    const history = all.filter(function (o) { return CLOSED.indexOf(o.status) >= 0 })
-    this.setData({
-      activeCount: active.length,
-      historyCount: history.length,
-      shown: this.data.tab === 'active' ? active : history
+    const counts = { all: all.length }
+    FILTERS.slice(1).forEach(function (f) {
+      counts[f] = all.filter(function (o) { return matchFilter(o, f) }).length
     })
+    const shown = all.filter(function (o) {
+      return matchFilter(o, this.data.filter)
+    }.bind(this))
+    this.setData({ counts: counts, shown: shown })
   },
 
   onTab(e) {
-    this.setData({ tab: e.currentTarget.dataset.tab }, () => this.applyTab())
+    this.setData({ filter: e.currentTarget.dataset.tab }, () => this.applyTab())
   },
 
   goTrack(e) {
