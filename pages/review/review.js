@@ -1,5 +1,6 @@
 const { API_BASE } = require('../../utils/config')
 const device = require('../../utils/device')
+const auth = require('../../utils/auth')
 
 Page({
   data: {
@@ -43,7 +44,7 @@ Page({
       header: { 'content-type': 'application/json' },
       data: {
         orderId: Number(this.orderId),
-        key: device.getKey(),
+        key: auth.getUserKey(),
         rating: this.data.rating,
         content: this.data.content.trim()
       },

@@ -1,0 +1,33 @@
+page { background: #F5F5F5; }
+.page { min-height: 100vh; padding: 24rpx; box-sizing: border-box; color: #222; }
+.state { padding: 90rpx 20rpx; text-align: center; color: #888; font-size: 28rpx; }
+.error-state { color: #c0392b; line-height: 1.8; }
+.retry { margin: 20rpx auto 0; color: #222; background: #FFC300; border-radius: 10rpx; width: 140rpx; padding: 10rpx 0; }
+.empty-state { padding-top: 140rpx; }
+.address-card, .form-card { background: #fff; border-radius: 20rpx; margin-bottom: 20rpx; padding: 28rpx; box-sizing: border-box; }
+.address-card { position: relative; }
+.address-top { display: flex; align-items: center; }
+.name { font-size: 32rpx; font-weight: 600; }
+.phone { margin-left: 24rpx; color: #888; font-size: 28rpx; }
+.default-tag { margin-left: auto; padding: 4rpx 12rpx; border-radius: 8rpx; background: #FFC300; color: #222; font-size: 22rpx; }
+.region { margin-top: 18rpx; color: #555; font-size: 27rpx; }
+.detail { margin-top: 10rpx; color: #555; font-size: 27rpx; line-height: 1.5; padding-right: 120rpx; }
+.card-actions { display: flex; justify-content: flex-end; gap: 30rpx; margin-top: 18rpx; }
+.action { color: #666; font-size: 26rpx; padding: 8rpx 0; }
+.delete-action { color: #c0392b; }
+.add-button, .save-button, .cancel-button { text-align: center; border-radius: 14rpx; padding: 24rpx 0; font-size: 30rpx; box-sizing: border-box; }
+.add-button { margin: 28rpx 20rpx; background: #FFC300; color: #222; }
+.form-card { padding: 8rpx 28rpx; }
+.form-error { margin: 18rpx 0 4rpx; color: #c0392b; font-size: 26rpx; line-height: 1.5; }
+.field { padding: 26rpx 0; border-bottom: 1rpx solid #eee; }
+.label { margin-bottom: 14rpx; color: #888; font-size: 25rpx; }
+.input { height: 58rpx; color: #222; font-size: 30rpx; }
+.picker { height: 58rpx; display: flex; align-items: center; justify-content: space-between; font-size: 30rpx; }
+.placeholder { color: #aaa; }
+.arrow { color: #aaa; font-size: 40rpx; }
+.textarea { width: 100%; height: 130rpx; color: #222; font-size: 28rpx; line-height: 1.6; }
+.switch-row { display: flex; align-items: center; justify-content: space-between; padding: 28rpx 0 20rpx; font-size: 28rpx; }
+.form-actions { display: flex; gap: 20rpx; margin: 30rpx 0; }
+.cancel-button { flex: 1; background: #fff; color: #666; }
+.save-button { flex: 1; background: #FFC300; color: #222; }
+.disabled { opacity: .55; }

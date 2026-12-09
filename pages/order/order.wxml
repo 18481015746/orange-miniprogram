@@ -58,6 +58,8 @@
         </picker>
       </view>
 
+      <view class="addr-pick" bindtap="chooseAddress">从地址簿选择 ›</view>
+
       <view class="field">
         <view class="label">详细地址</view>
         <input class="input" placeholder="街道、门牌号、小区楼栋" value="{{form.detail}}" data-field="detail" bindinput="onInput" />

@@ -1,5 +1,6 @@
 const { API_BASE } = require('../../utils/config')
 const device = require('../../utils/device')
+const auth = require('../../utils/auth')
 
 const STATUS_COLOR = {
   submitted: '#8A97A6',
@@ -53,7 +54,7 @@ Page({
 
   load(done) {
     wx.request({
-      url: API_BASE + '/api/my-orders?key=' + device.getKey(),
+      url: API_BASE + '/api/my-orders?key=' + auth.getUserKey(),
       success: (res) => {
         if (res.statusCode === 200 && res.data && res.data.ok) {
           const list = res.data.items.map(function (it) {

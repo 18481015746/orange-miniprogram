@@ -2,6 +2,7 @@ const { SHOP, GOODS } = require('../../utils/goods')
 const { API_BASE } = require('../../utils/config')
 const queue = require('../../utils/queue')
 const device = require('../../utils/device')
+const auth = require('../../utils/auth')
 const prices = require('../../utils/prices')
 const cart = require('../../utils/cart')
 
@@ -112,6 +113,11 @@ Page({
     this.setData({ 'form.region': e.detail.value, error: '' })
   },
 
+  // 去地址簿挑一个
+  chooseAddress() {
+    wx.navigateTo({ url: '/pages/address/address?from=order' })
+  },
+
   onDateChange(e) {
     this.setData({ 'form.date': e.detail.value })
   },
@@ -171,7 +177,7 @@ Page({
       note: f.note.trim(),
       address: (f.region || []).join(' ') + ' ' + (f.detail || '').trim(),
       totalPrice: Number(this.data.cartTotal),
-      clientKey: device.getKey(),
+      clientKey: auth.getUserKey(),
       createdAt: new Date().toISOString()
     }
 
@@ -246,7 +252,7 @@ Page({
       address: (this.data.form.region || []).join(' ') + ' ' + (this.data.form.detail || '').trim(),
       unitPrice: this.data.unitPrice,
       totalPrice: Number(this.data.totalPrice),
-      clientKey: device.getKey(),
+      clientKey: auth.getUserKey(),
       createdAt: new Date().toISOString()
     }
 

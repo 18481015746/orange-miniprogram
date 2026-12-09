@@ -448,3 +448,61 @@ python make_cert.py
 ---
 
 *生成日期：2026-12-07 ｜ 价格为示例数据，正式使用前必须替换*
+
+---
+
+## 环境变量（可选，不配也能跑）
+
+服务端支持三个环境变量，**不配置时功能会自动降级，不会报错**。
+
+| 变量 | 作用 | 不配置时的行为 |
+|---|---|---|
+| `WX_APPID` | 小程序 AppID | 登录退回设备 key |
+| `WX_SECRET` | 小程序 AppSecret | 同上 |
+| `NOTIFY_WEBHOOK` | 新订单通知地址 | 不发送通知 |
+
+### 怎么配
+
+**Windows（启动前设置）：**
+
+```powershell
+$env:WX_APPID = "wxbb1db9616a8d9403"
+$env:WX_SECRET = "你的AppSecret"
+$env:NOTIFY_WEBHOOK = "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx"
+python server.py
+```
+
+**AppSecret 在哪拿：** 微信公众平台 → 开发 → 开发管理 → 开发设置 → 小程序密钥 → 生成。
+
+### 通知怎么用
+
+`NOTIFY_WEBHOOK` 填**企业微信群机器人**或**钉钉群机器人**的 Webhook 地址，新订单会 POST 一段 JSON 过去：
+
+```json
+{
+  "type": "new_order",
+  "id": 45,
+  "name": "张先生",
+  "phone": "139****1111",
+  "goodsName": "武鸣沃柑",
+  "qty": 5,
+  "total": 11.0,
+  "address": "广东省 深圳市 ...",
+  "createdAt": "2026-12-09 21:30:00"
+}
+```
+
+**最省事的做法**：建个只有自己的企业微信群 → 群设置 → 群机器人 → 添加 → 复制 Webhook 地址。
+
+### 微信登录什么时候才生效
+
+只有 `WX_APPID` 和 `WX_SECRET` 都配置了，`/api/login` 才会真的去微信换 openid；否则返回 `mode: "device"`，前端继续用设备 key，**用户完全无感**。
+
+---
+
+## 已知限制
+
+- 没有在线支付，下单即意向单
+- 购物车多商品会拆成多条订单记录（共用批次号 `group_no`）
+- 手机号授权（`getPhoneNumber`）需要已认证的非个人主体小程序，暂未接入
+- 订阅消息需要模板 ID，暂未接入

@@ -110,6 +110,11 @@ GOODS_NAMES = {
 
 SHIPPING_FEE = 0.0   # 当前活动：包邮
 
+# ---- 微信登录 / 通知（不配置就自动降级，不影响现有功能）----
+WX_APPID = os.environ.get('WX_APPID', '')          # 小程序 AppID
+WX_SECRET = os.environ.get('WX_SECRET', '')        # 小程序 AppSecret
+NOTIFY_WEBHOOK = os.environ.get('NOTIFY_WEBHOOK', '')  # 新订单通知地址（企业微信/钉钉机器人）
+
 # 货物到达后，客户多久不确认就自动完成
 AUTO_COMPLETE_DAYS = 7
 AUTO_CHECK_INTERVAL = 300   # 后台每 5 分钟检查一次
@@ -317,6 +322,34 @@ def init_db():
     conn.execute("""
         CREATE INDEX IF NOT EXISTS idx_reviews_goods
         ON reviews(goods_id)
+    """)
+
+    # 收货地址簿（按用户标识存：openid 或设备 key）
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS addresses (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            owner_key  TEXT NOT NULL,
+            name       TEXT DEFAULT '',
+            phone      TEXT DEFAULT '',
+            region     TEXT DEFAULT '',
+            detail     TEXT DEFAULT '',
+            is_default INTEGER DEFAULT 0,
+            created_at TEXT
+        )
+    """)
+    conn.execute("""
+        CREATE INDEX IF NOT EXISTS idx_addresses_owner
+        ON addresses(owner_key)
+    """)
+
+    # 微信用户（openid 与设备 key 的映射）
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS wx_users (
+            openid     TEXT PRIMARY KEY,
+            device_key TEXT DEFAULT '',
+            created_at TEXT,
+            last_login TEXT
+        )
     """)
 
     conn.commit()
@@ -656,6 +689,128 @@ def review_summary():
     conn.close()
     return {r['goods_id']: {'avg': round(float(r['avg_rating']), 1), 'count': r['cnt']}
             for r in rows}
+
+
+# ---------------- 收货地址 ----------------
+def list_addresses(owner_key):
+    if not owner_key:
+        return []
+    conn = get_conn()
+    rows = conn.execute(
+        'SELECT * FROM addresses WHERE owner_key = ? '
+        'ORDER BY is_default DESC, id DESC', (owner_key,)).fetchall()
+    conn.close()
+    return rows
+
+
+def save_address(owner_key, data):
+    """新增或更新一条地址。data 里带 id 就是更新。"""
+    name = str(data.get('name', '')).strip()
+    phone = str(data.get('phone', '')).strip()
+    region = str(data.get('region', '')).strip()
+    detail = str(data.get('detail', '')).strip()
+    is_default = 1 if data.get('isDefault') else 0
+
+    if not name or not PHONE_RE.match(phone) or not region or not detail:
+        return None, '姓名、手机号、地区、详细地址都要填'
+
+    conn = get_conn()
+    now = time.strftime('%Y-%m-%d %H:%M:%S')
+
+    try:
+        addr_id = int(data.get('id') or 0)
+    except (TypeError, ValueError):
+        addr_id = 0
+
+    if is_default:
+        conn.execute('UPDATE addresses SET is_default = 0 WHERE owner_key = ?', (owner_key,))
+
+    if addr_id:
+        row = conn.execute('SELECT id FROM addresses WHERE id = ? AND owner_key = ?',
+                           (addr_id, owner_key)).fetchone()
+        if not row:
+            conn.close()
+            return None, '地址不存在'
+        conn.execute(
+            'UPDATE addresses SET name = ?, phone = ?, region = ?, detail = ?, '
+            'is_default = ? WHERE id = ?',
+            (name, phone, region, detail, is_default, addr_id))
+    else:
+        cur = conn.execute(
+            'INSERT INTO addresses (owner_key, name, phone, region, detail, is_default, '
+            'created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            (owner_key, name, phone, region, detail, is_default, now))
+        addr_id = cur.lastrowid
+
+    conn.commit()
+    conn.close()
+    return addr_id, ''
+
+
+def delete_address(owner_key, addr_id):
+    conn = get_conn()
+    cur = conn.execute('DELETE FROM addresses WHERE id = ? AND owner_key = ?',
+                       (addr_id, owner_key))
+    conn.commit()
+    removed = cur.rowcount
+    conn.close()
+    return removed > 0
+
+
+# ---------------- 微信登录 ----------------
+def wx_code_to_openid(code):
+    """用 wx.login 的 code 换 openid。
+
+    没配置 WX_APPID / WX_SECRET 时返回 (None, '未配置')，
+    调用方会退回设备 key —— 功能不受影响，只是换设备不同步。
+    """
+    if not (WX_APPID and WX_SECRET):
+        return None, '未配置 WX_APPID / WX_SECRET'
+    if not code:
+        return None, '缺少 code'
+
+    url = ('https://api.weixin.qq.com/sns/jscode2session'
+           '?appid=%s&secret=%s&js_code=%s&grant_type=authorization_code'
+           % (WX_APPID, urllib.parse.quote(WX_SECRET),
+              urllib.parse.quote(str(code))))
+    try:
+        with urllib.request.urlopen(url, timeout=8) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+    except Exception as e:
+        return None, '请求微信服务器失败：%s' % e
+
+    if data.get('openid'):
+        conn = get_conn()
+        now = time.strftime('%Y-%m-%d %H:%M:%S')
+        conn.execute(
+            'INSERT INTO wx_users (openid, created_at, last_login) VALUES (?, ?, ?) '
+            'ON CONFLICT(openid) DO UPDATE SET last_login = ?',
+            (data['openid'], now, now, now))
+        conn.commit()
+        conn.close()
+        return data['openid'], ''
+
+    return None, data.get('errmsg') or '微信返回错误 %s' % data.get('errcode')
+
+
+# ---------------- 新订单通知 ----------------
+def notify_new_order(payload):
+    """有新订单时推给商家。没配置 NOTIFY_WEBHOOK 就什么都不做。"""
+    if not NOTIFY_WEBHOOK:
+        return
+
+    def worker():
+        try:
+            body = json.dumps(payload, ensure_ascii=False).encode('utf-8')
+            req = urllib.request.Request(
+                NOTIFY_WEBHOOK, data=body,
+                headers={'Content-Type': 'application/json'})
+            urllib.request.urlopen(req, timeout=6).read()
+            print('  已发送新订单通知')
+        except Exception as e:
+            print('  通知发送失败：%s' % e)
+
+    threading.Thread(target=worker, daemon=True).start()
 
 
 def list_intents(page=1, size=PAGE_SIZE_DEFAULT, only_uncontacted=False, q=''):
@@ -1324,6 +1479,24 @@ class Handler(BaseHTTPRequestHandler):
             })
             return
 
+        # 收货地址列表（公开接口，凭用户 key）
+        if path == '/api/addresses':
+            owner = qs.get('key', [''])[0].strip()
+            if not owner:
+                self._send(400, {'ok': False, 'error': '缺少 key'})
+                return
+            rows = list_addresses(owner)
+            items = [{
+                'id': r['id'],
+                'name': r['name'] or '',
+                'phone': r['phone'] or '',
+                'region': r['region'] or '',
+                'detail': r['detail'] or '',
+                'isDefault': bool(r['is_default']),
+            } for r in rows]
+            self._send(200, {'ok': True, 'items': items})
+            return
+
         # 客户查自己的订单（公开接口，凭设备 key）
         if path == '/api/my-orders':
             key = qs.get('key', [''])[0].strip()
@@ -1589,6 +1762,17 @@ class Handler(BaseHTTPRequestHandler):
                 result = save_cart_order(data, self.client_ip(), lines, prices_now)
                 print('  购物车下单 %s：%d 个品种，合计 ¥%.2f'
                       % (result['groupNo'], len(result['ids']), result['total']))
+                if not result['duplicated']:
+                    notify_new_order({
+                        'type': 'new_order',
+                        'groupNo': result['groupNo'],
+                        'name': data.get('name', ''),
+                        'phone': mask_phone(data.get('phone', '')),
+                        'address': data.get('address', ''),
+                        'total': result['total'],
+                        'items': [{'goodsId': g, 'qty': q} for g, q, _ in lines],
+                        'createdAt': time.strftime('%Y-%m-%d %H:%M:%S'),
+                    })
                 self._send(200, {
                     'ok': True,
                     'groupNo': result['groupNo'],
@@ -1628,7 +1812,58 @@ class Handler(BaseHTTPRequestHandler):
                 print('  收到预订 #%d  %s  %s  %s'
                       % (rowid, mask_name(name), mask_phone(phone),
                          data.get('goodsName', '')))
+                notify_new_order({
+                    'type': 'new_order',
+                    'id': rowid,
+                    'name': data.get('name', ''),
+                    'phone': mask_phone(phone),
+                    'address': data.get('address', ''),
+                    'goodsName': data.get('goodsName', ''),
+                    'qty': data.get('qty', 0),
+                    'total': total_price,
+                    'createdAt': time.strftime('%Y-%m-%d %H:%M:%S'),
+                })
                 self._send(200, {'ok': True, 'id': rowid, 'duplicated': False})
+            return
+
+        # 微信登录：用 code 换 openid（没配置就返回 device 模式）
+        if path == '/api/login':
+            code = str(data.get('code', '') or '').strip()
+            openid, err = wx_code_to_openid(code)
+            if openid:
+                self._send(200, {'ok': True, 'mode': 'wx', 'openid': openid})
+            elif WX_APPID and WX_SECRET:
+                self._send(200, {'ok': False, 'mode': 'wx', 'error': err})
+            else:
+                self._send(200, {'ok': True, 'mode': 'device',
+                                 'reason': '服务端未配置 WX_APPID / WX_SECRET'})
+            return
+
+        # 保存收货地址
+        if path == '/api/addresses':
+            owner = str(data.get('key', '') or '').strip()
+            if not owner:
+                self._send(400, {'ok': False, 'error': '缺少 key'})
+                return
+            addr_id, err = save_address(owner, data)
+            if err:
+                self._send(400, {'ok': False, 'error': err})
+                return
+            self._send(200, {'ok': True, 'id': addr_id})
+            return
+
+        # 删除收货地址
+        if path == '/api/addresses/delete':
+            owner = str(data.get('key', '') or '').strip()
+            try:
+                addr_id = int(data.get('id'))
+            except (TypeError, ValueError):
+                self._send(400, {'ok': False, 'error': '地址 id 不合法'})
+                return
+            if not delete_address(owner, addr_id):
+                self._send(404, {'ok': False, 'error': '地址不存在'})
+                return
+            self._send(200, {'ok': True})
             return
 
         # 换设备找回订单：手机号 + 下单时的称呼

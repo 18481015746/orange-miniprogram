@@ -291,3 +291,15 @@
   font-size: 25rpx;
   color: #B5A899;
 }
+
+/* 从地址簿选择 */
+.addr-pick {
+  margin-top: 14rpx;
+  padding: 18rpx 0;
+  text-align: center;
+  font-size: 25rpx;
+  color: #E8762C;
+  background: #FFF7F0;
+  border: 2rpx dashed #F0D6C4;
+  border-radius: 12rpx;
+}

@@ -1,6 +1,7 @@
 const { API_BASE } = require('../../utils/config')
 const { SHOP } = require('../../utils/goods')
 const device = require('../../utils/device')
+const auth = require('../../utils/auth')
 
 // 这两种状态客户可以自己取消
 const CANCELABLE = ['submitted', 'confirmed']
@@ -51,7 +52,7 @@ Page({
   // 先拉一次完整数据，然后进入长轮询
   loadThenWatch() {
     wx.request({
-      url: API_BASE + '/api/order?id=' + this.id + '&key=' + device.getKey(),
+      url: API_BASE + '/api/order?id=' + this.id + '&key=' + auth.getUserKey(),
       success: (res) => {
         if (res.statusCode === 200 && res.data && res.data.ok) {
           this.apply(res.data)
@@ -72,7 +73,7 @@ Page({
     if (!this.alive) return
     this.task = wx.request({
       url: API_BASE + '/api/order/watch?id=' + this.id +
-           '&key=' + device.getKey() + '&v=' + this.version,
+           '&key=' + auth.getUserKey() + '&v=' + this.version,
       timeout: 30000,
       success: (res) => {
         this.task = null
@@ -147,7 +148,7 @@ Page({
           url: API_BASE + '/api/order/confirm',
           method: 'POST',
           header: { 'content-type': 'application/json' },
-          data: { id: Number(this.id), key: device.getKey() },
+          data: { id: Number(this.id), key: auth.getUserKey() },
           success: (res) => {
             wx.hideLoading()
             if (res.statusCode === 200 && res.data && res.data.ok) {
@@ -183,7 +184,7 @@ Page({
           url: API_BASE + '/api/order/cancel',
           method: 'POST',
           header: { 'content-type': 'application/json' },
-          data: { id: Number(this.id), key: device.getKey() },
+          data: { id: Number(this.id), key: auth.getUserKey() },
           success: (res) => {
             wx.hideLoading()
             if (res.statusCode === 200 && res.data && res.data.ok) {

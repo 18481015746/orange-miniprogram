@@ -6,7 +6,8 @@
     "pages/profile/profile",
     "pages/orders/orders",
     "pages/track/track",
-    "pages/review/review"
+    "pages/review/review",
+    "pages/address/address"
   ],
   "window": {
     "navigationBarTitleText": "山里红果园",

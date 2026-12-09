@@ -1,4 +1,5 @@
 const device = require('../../utils/device')
+const auth = require('../../utils/auth')
 const { API_BASE } = require('../../utils/config')
 const { SHOP } = require('../../utils/goods')
 
@@ -29,7 +30,7 @@ Page({
 
   loadOrders() {
     wx.request({
-      url: API_BASE + '/api/my-orders?key=' + device.getKey(),
+      url: API_BASE + '/api/my-orders?key=' + auth.getUserKey(),
       success: (res) => {
         const items = res && res.data && Array.isArray(res.data.items)
           ? res.data.items
@@ -67,7 +68,7 @@ Page({
   },
 
   manageAddress() {
-    wx.showToast({ title: '地址管理开发中', icon: 'none' })
+    wx.navigateTo({ url: '/pages/address/address' })
   },
 
   contactShop() {

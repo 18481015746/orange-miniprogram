@@ -1,0 +1,62 @@
+<view class="page">
+  <block wx:if="{{!showForm}}">
+    <view wx:if="{{loading}}" class="state">加载中…</view>
+    <view wx:elif="{{error}}" class="state error-state">
+      <view>{{error}}</view>
+      <view class="retry" bindtap="retry">重试</view>
+    </view>
+    <block wx:else>
+      <view wx:if="{{!items.length}}" class="state empty-state">还没有收货地址</view>
+      <view wx:for="{{items}}" wx:key="id" class="address-card" data-index="{{index}}" bindtap="selectAddress">
+        <view class="address-top">
+          <text class="name">{{item.name}}</text>
+          <text class="phone">{{item.phone}}</text>
+          <text wx:if="{{item.isDefault}}" class="default-tag">默认</text>
+        </view>
+        <view class="region">{{item.region}}</view>
+        <view class="detail">{{item.detail}}</view>
+        <view class="card-actions">
+          <view class="action" data-index="{{index}}" catchtap="editAddress">编辑</view>
+          <view class="action delete-action" data-index="{{index}}" catchtap="deleteAddress">删除</view>
+        </view>
+      </view>
+    </block>
+    <view class="add-button" bindtap="addAddress">＋ 新增收货地址</view>
+  </block>
+
+  <block wx:else>
+    <view class="form-card">
+      <view wx:if="{{error}}" class="form-error">{{error}}</view>
+      <view class="field">
+        <view class="label">收货人姓名</view>
+        <input class="input" placeholder="请输入姓名" value="{{form.name}}" data-field="name" bindinput="onInput" />
+      </view>
+      <view class="field">
+        <view class="label">手机号</view>
+        <input class="input" type="number" maxlength="11" placeholder="请输入手机号" value="{{form.phone}}" data-field="phone" bindinput="onInput" />
+      </view>
+      <view class="field">
+        <view class="label">所在地区</view>
+        <picker mode="region" value="{{form.region}}" bindchange="onRegionChange">
+          <view class="picker">
+            <text wx:if="{{form.region.length}}">{{form.region[0]}} {{form.region[1]}} {{form.region[2]}}</text>
+            <text wx:else class="placeholder">请选择省 / 市 / 区</text>
+            <text class="arrow">›</text>
+          </view>
+        </picker>
+      </view>
+      <view class="field">
+        <view class="label">详细地址</view>
+        <textarea class="textarea" placeholder="请输入街道、门牌号等" value="{{form.detail}}" data-field="detail" bindinput="onInput" maxlength="200"></textarea>
+      </view>
+      <view class="switch-row">
+        <text>设为默认地址</text>
+        <switch color="#FFC300" checked="{{form.isDefault}}" bindchange="onDefaultChange" />
+      </view>
+    </view>
+    <view class="form-actions">
+      <view class="cancel-button" bindtap="cancelForm">取消</view>
+      <view class="save-button {{submitting ? 'disabled' : ''}}" bindtap="saveAddress">{{submitting ? '保存中…' : '保存'}}</view>
+    </view>
+  </block>
+</view>
