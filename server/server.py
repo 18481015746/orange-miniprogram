@@ -438,20 +438,29 @@ def save_intent(data, client_ip, unit_price, total_price, shipping_fee):
         return (row['id'] if row else 0), True
 
 
-def list_intents(page=1, size=PAGE_SIZE_DEFAULT, only_uncontacted=False):
+def list_intents(page=1, size=PAGE_SIZE_DEFAULT, only_uncontacted=False, q=''):
     size = max(1, min(PAGE_SIZE_MAX, int(size)))
     page = max(1, int(page))
     offset = (page - 1) * size
-    where = 'WHERE contacted = 0' if only_uncontacted else ''
+    clauses = []
+    args = []
+    if only_uncontacted:
+        clauses.append('contacted = 0')
+    q = str(q or '').strip()
+    if q:
+        clauses.append('(CAST(id AS TEXT) LIKE ? OR name LIKE ? OR phone LIKE ?)')
+        like = '%' + q + '%'
+        args.extend([like, like, like])
+    where = ('WHERE ' + ' AND '.join(clauses)) if clauses else ''
 
     conn = get_conn()
-    total = conn.execute('SELECT COUNT(*) AS c FROM intents ' + where).fetchone()['c']
+    total = conn.execute('SELECT COUNT(*) AS c FROM intents ' + where, args).fetchone()['c']
     all_count = conn.execute('SELECT COUNT(*) AS c FROM intents').fetchone()['c']
     pending = conn.execute('SELECT COUNT(*) AS c FROM intents WHERE contacted = 0').fetchone()['c']
 
     rows = [dict(r) for r in conn.execute(
         'SELECT * FROM intents ' + where + ' ORDER BY id DESC LIMIT ? OFFSET ?',
-        (size, offset)
+        args + [size, offset]
     ).fetchall()]
     conn.close()
 
@@ -464,6 +473,89 @@ def list_intents(page=1, size=PAGE_SIZE_DEFAULT, only_uncontacted=False):
         'total': total,
         'all': all_count,
         'pending': pending,
+    }
+
+
+def stats_intents():
+    """Return dashboard statistics without changing the existing list contract."""
+    active_statuses = ('submitted', 'confirmed', 'shipped', 'arrived')
+    conn = get_conn()
+    summary_row = conn.execute("""
+        SELECT
+            COUNT(*) AS total,
+            SUM(CASE WHEN status IN (?, ?, ?, ?) THEN 1 ELSE 0 END) AS active,
+            SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed,
+            SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled,
+            SUM(CASE WHEN status = 'submitted' THEN 1 ELSE 0 END) AS submitted,
+            SUM(CASE WHEN status = 'confirmed' THEN 1 ELSE 0 END) AS confirmed,
+            SUM(CASE WHEN status = 'shipped' THEN 1 ELSE 0 END) AS shipped,
+            SUM(CASE WHEN status = 'arrived' THEN 1 ELSE 0 END) AS arrived,
+            SUM(CASE WHEN contacted = 0 THEN 1 ELSE 0 END) AS uncontacted,
+            COALESCE(SUM(CASE WHEN status <> 'cancelled' THEN total_price ELSE 0 END), 0) AS amountAll,
+            COALESCE(SUM(CASE WHEN status IN (?, ?, ?, ?) THEN total_price ELSE 0 END), 0) AS amountActive,
+            SUM(CASE WHEN date(created_at) = date('now', 'localtime') THEN 1 ELSE 0 END) AS today,
+            SUM(CASE WHEN date(created_at) >= date('now', 'localtime', '-6 day') THEN 1 ELSE 0 END) AS week
+        FROM intents
+    """, active_statuses + active_statuses).fetchone()
+
+    goods_rows = conn.execute("""
+        SELECT goods_id AS id, goods_name AS name,
+               COUNT(*) AS orders,
+               COALESCE(SUM(qty), 0) AS qty,
+               COALESCE(SUM(total_price), 0) AS amount
+        FROM intents
+        GROUP BY goods_id, goods_name
+        ORDER BY amount DESC
+    """).fetchall()
+
+    daily_rows = conn.execute("""
+        SELECT date(created_at) AS date, COUNT(*) AS orders,
+               COALESCE(SUM(total_price), 0) AS amount
+        FROM intents
+        WHERE date(created_at) >= date('now', 'localtime', '-13 day')
+        GROUP BY date(created_at)
+    """).fetchall()
+    conn.close()
+
+    daily_map = {row['date']: row for row in daily_rows}
+    today = time.localtime()
+    daily = []
+    for days_ago in range(13, -1, -1):
+        stamp = time.mktime((today.tm_year, today.tm_mon, today.tm_mday - days_ago,
+                             0, 0, 0, 0, 0, -1))
+        date_text = time.strftime('%Y-%m-%d', time.localtime(stamp))
+        row = daily_map.get(date_text)
+        daily.append({
+            'date': date_text,
+            'orders': int(row['orders']) if row else 0,
+            'amount': round(float(row['amount']), 2) if row else 0.0,
+        })
+
+    return {
+        'ok': True,
+        'summary': {
+            'total': int(summary_row['total'] or 0),
+            'active': int(summary_row['active'] or 0),
+            'completed': int(summary_row['completed'] or 0),
+            'cancelled': int(summary_row['cancelled'] or 0),
+            'submitted': int(summary_row['submitted'] or 0),
+            'confirmed': int(summary_row['confirmed'] or 0),
+            'shipped': int(summary_row['shipped'] or 0),
+            'arrived': int(summary_row['arrived'] or 0),
+            'uncontacted': int(summary_row['uncontacted'] or 0),
+            'amountAll': round(float(summary_row['amountAll'] or 0), 2),
+            'amountActive': round(float(summary_row['amountActive'] or 0), 2),
+            'today': int(summary_row['today'] or 0),
+            'week': int(summary_row['week'] or 0),
+        },
+        'goods': [{
+            'id': row['id'] or '',
+            'name': row['name'] or '',
+            'orders': int(row['orders'] or 0),
+            'qty': round(float(row['qty'] or 0), 2),
+            'amount': round(float(row['amount'] or 0), 2),
+        } for row in goods_rows],
+        'daily': daily,
     }
 
 
@@ -696,456 +788,128 @@ LOGIN_HTML = """<!doctype html>
 </html>
 """
 
+LEGACY_ADMIN_HTML = """<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>山里红果园 · 管理后台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#F4F6FB;color:#1B2434;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}button,input,select{font:inherit}button,a{cursor:pointer}.app{min-height:100vh;display:flex}.side{position:fixed;inset:0 auto 0 0;width:200px;background:#fff;border-right:1px solid #EDF0F7;padding:24px 14px;z-index:5}.brand{display:flex;gap:10px;align-items:center;padding:0 8px 28px}.brand-icon{width:34px;height:34px;border-radius:11px;background:#3B6FF5;color:#fff;display:grid;place-items:center;font-size:19px}.brand strong{font-size:14px;display:block}.brand small{display:block;color:#7A8699;font-size:11px;margin-top:3px}.nav{display:grid;gap:5px}.nav a{display:flex;align-items:center;gap:11px;padding:11px 12px;border-radius:10px;color:#7A8699;text-decoration:none;font-size:13px}.nav a:hover,.nav a.active{background:#EEF3FF;color:#3B6FF5}.nav .ico{width:18px;text-align:center;font-size:16px}.logout{position:absolute;bottom:22px;left:26px;color:#7A8699;text-decoration:none;font-size:13px}.main{margin-left:200px;flex:1;padding:28px 34px 44px;min-width:0}.topbar{display:flex;align-items:center;gap:14px;margin-bottom:26px}.topbar h1{font-size:24px;margin:0}.topbar .user{color:#7A8699;font-size:13px}.tools{margin-left:auto;display:flex;gap:10px}.search{width:220px;padding:10px 13px;border:1px solid #EDF0F7;border-radius:10px;background:#fff;outline:0}.btn{border:0;border-radius:10px;padding:10px 15px;background:#3B6FF5;color:#fff;font-size:13px}.btn.secondary{background:#fff;color:#3B6FF5;border:1px solid #DCE5FF}.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:22px}.stat-card,.panel{background:#fff;border-radius:16px;box-shadow:0 2px 12px rgba(20,40,80,.06)}.stat-card{padding:20px 22px}.stat-card .label{color:#7A8699;font-size:13px}.stat-card .num{font-size:32px;font-weight:700;margin-top:9px}.stat-card .num.blue{color:#3B6FF5}.panel{overflow:hidden}.panel-head{display:flex;align-items:center;padding:20px 22px;border-bottom:1px solid #EDF0F7}.panel-head h2{font-size:16px;margin:0}.panel-head .meta{margin-left:auto;color:#7A8699;font-size:12px}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:1110px}th,td{padding:14px 15px;text-align:left;border-bottom:1px solid #EDF0F7;font-size:12.5px;white-space:nowrap}th{background:#F8F9FC;color:#7A8699;font-weight:600;font-size:12px}tbody tr:hover{background:#F5F8FF}.money{color:#3B6FF5;font-weight:700}.addr{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#7A8699}.tag{display:inline-block;padding:5px 9px;border-radius:7px;font-size:11px;background:#EEF3FF;color:#3B6FF5}.status-sel{border:0;border-radius:7px;padding:6px 7px;background:#EEF3FF;color:#3B6FF5;font-size:11px}.mark,.eta,.track{border:1px solid #DCE5FF;background:#fff;color:#3B6FF5;border-radius:7px;padding:5px 8px;font-size:11px}.mark.done{background:#E9F8F0;border-color:#BDE9CF;color:#218653}.eta,.track{border-style:dashed;color:#7A8699;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.empty{padding:70px 20px;text-align:center;color:#7A8699}.pager{display:flex;justify-content:center;gap:12px;margin:22px 0;color:#7A8699;font-size:12px}.pager button{border:1px solid #DCE5FF;background:#fff;color:#3B6FF5;border-radius:8px;padding:7px 12px}.modal{position:fixed;inset:0;background:rgba(20,35,65,.38);display:none;align-items:center;justify-content:center;z-index:20}.modal.show{display:flex}.modal-box{width:390px;background:#fff;border-radius:16px;padding:25px;box-shadow:0 20px 60px rgba(20,40,80,.2)}.modal-box h2{margin:0 0 7px;font-size:18px}.hint{color:#7A8699;font-size:12px}.modal-box label{display:block;color:#7A8699;font-size:12px;margin:14px 0 6px}.modal-box input{width:100%;padding:10px 12px;border:1px solid #DCE2ED;border-radius:9px}.modal-err{min-height:18px;margin-top:10px;color:#D14C4C;font-size:12px}.modal-actions{display:flex;gap:10px;margin-top:15px}.modal-actions button{flex:1}.price-row{display:flex;gap:10px;align-items:center;border-bottom:1px solid #EDF0F7;padding:10px 0}.price-name{flex:1}.price-input{width:100px;padding:8px;border:1px solid #DCE2ED;border-radius:8px;text-align:right}.price-unit{width:30px;color:#7A8699;font-size:12px}@media(max-width:900px){.app{display:block}.side{position:relative;width:100%;height:auto;padding:12px 16px}.brand{padding:0 12px 10px}.nav{display:flex;overflow:auto}.nav a{white-space:nowrap}.logout{position:absolute;right:18px;top:18px;left:auto;bottom:auto}.main{margin-left:0;padding:22px 16px}.topbar{flex-wrap:wrap}.tools{width:100%;margin-left:0}.search{flex:1;width:auto}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style></head><body><div class="app"><aside class="side"><div class="brand"><div class="brand-icon">🍊</div><div><strong>山里红果园</strong><small>管理后台</small></div></div><nav class="nav"><a href="#overview" class="active">⌂ 总览</a><a href="#orders">▤ 订单</a><a href="#prices" onclick="openPrice();return false">¥ 价格管理</a><a href="/api/export.csv" id="csv">⇩ 导出 CSV</a><a href="#password" onclick="openPwd();return false">⚿ 修改密码</a></nav><a class="logout" href="/logout">↪ 退出登录</a></aside><main class="main"><div class="topbar" id="overview"><div><h1>订单总览</h1><span class="user">欢迎，__USER__</span></div><div class="tools"><input id="search" class="search" placeholder="搜索订单号、姓名或手机号"><button class="btn secondary" onclick="load()">↻ 刷新</button></div></div><section class="stats"><div class="stat-card"><div class="label">总订单数</div><div class="num blue" id="totalNum">—</div></div><div class="stat-card"><div class="label">进行中</div><div class="num" id="pendingNum">—</div></div><div class="stat-card"><div class="label">已完成</div><div class="num" id="doneNum">—</div></div><div class="stat-card"><div class="label">合计金额（¥）</div><div class="num" id="amountNum">—</div></div></section><section class="panel" id="orders"><div class="panel-head"><h2>订单列表</h2><label class="meta"><input type="checkbox" id="onlyUn" onchange="gotoPage(1)"> 只看未联系 <span id="stat"></span></label></div><div id="content"></div></section><div class="pager" id="pager"></div></main></div><div class="modal" id="pwdModal"><div class="modal-box"><h2>修改密码</h2><p class="hint">修改后所有登录状态会失效，需要使用新密码重新登录。</p><label>当前密码</label><input type="password" id="pwdOld"><label>新密码（至少 6 位）</label><input type="password" id="pwdNew"><label>确认新密码</label><input type="password" id="pwdNew2"><div class="modal-err" id="pwdErr"></div><div class="modal-actions"><button class="btn secondary" onclick="closePwd()">取消</button><button class="btn" onclick="submitPwd()">确认修改</button></div></div></div><div class="modal" id="priceModal"><div class="modal-box"><h2>价格管理</h2><p class="hint">修改后客户下次打开小程序即可看到新价格。</p><div id="priceRows"></div><div class="modal-err" id="priceErr"></div><div class="modal-actions"><button class="btn secondary" onclick="closePrice()">取消</button><button class="btn" onclick="savePrices()">保存</button></div></div></div>
+<script>
+var GOODS=__GOODS__,PAGE_SIZE=20,state={page:1,items:[]};var STATUS_LIST=[['submitted','已提交'],['confirmed','已确认'],['shipped','已发货'],['arrived','已到达'],['completed','已完成'],['cancelled','已取消']];
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}function goodsEntries(){return Array.isArray(GOODS)?GOODS.map(function(v,i){return[String(i),v]}):Object.keys(GOODS||{}).map(function(k){return[k,GOODS[k]]})}function gotoPage(n){state.page=n;load()}function load(){var only=document.getElementById('onlyUn').checked?'1':'0';document.getElementById('content').innerHTML='<div class="empty">加载中…</div>';fetch('/api/intents?page='+state.page+'&size='+PAGE_SIZE+'&onlyUn='+only+'&only='+only).then(function(r){return r.json()}).then(function(d){if(!d.ok)throw Error(d.error||'加载失败');state.items=d.items||[];render(d)}).catch(function(e){document.getElementById('content').innerHTML='<div class="empty">'+esc(e.message)+'</div>'})}function statusOptions(cur){return STATUS_LIST.map(function(s){return'<option value="'+s[0]+'"'+(s[0]===cur?' selected':'')+'>'+s[1]+'</option>'}).join('')}function render(d){var items=state.items,term=(document.getElementById('search').value||'').trim().toLowerCase();if(term)items=items.filter(function(r){return[String(r.id),r.name,r.phone].join(' ').toLowerCase().indexOf(term)>=0});document.getElementById('stat').textContent=' · 共 '+d.all+' 单';document.getElementById('totalNum').textContent=d.all||0;document.getElementById('pendingNum').textContent=d.pending||0;document.getElementById('doneNum').textContent=Math.max(0,(d.all||0)-(d.pending||0));document.getElementById('amountNum').textContent=items.reduce(function(a,r){return a+(Number(r.total_price)||0)},0).toFixed(2);if(!items.length){document.getElementById('content').innerHTML='<div class="empty">'+(d.total?'没有匹配的订单':'还没有订单')+'</div>';renderPager(d);return}var h='<div class="table-wrap"><table><thead><tr><th>订单号</th><th>品种</th><th>数量</th><th>金额</th><th>收货人</th><th>手机</th><th>地址</th><th>物流</th><th>状态</th><th>操作</th></tr></thead><tbody>';items.forEach(function(r){var g=r.goods_name||r.goodsName||'';h+='<tr><td>#'+esc(r.id)+'</td><td><span class="tag">'+esc(g)+'</span></td><td>'+esc(r.qty)+' '+esc(r.unit)+'</td><td class="money">¥'+(Number(r.total_price)||0).toFixed(2)+'</td><td>'+esc(r.name)+'</td><td>'+esc(r.phone)+'</td><td class="addr" title="'+esc(r.address||'')+'">'+esc(r.address||'—')+'</td><td><button class="track" data-id="'+r.id+'" data-tracking="'+esc(r.tracking||'')+'">'+esc(r.tracking||'填写单号')+'</button></td><td><select class="status-sel" data-id="'+r.id+'">'+statusOptions(r.status||'submitted')+'</select></td><td><button class="mark'+(r.contacted?' done':'')+'" data-id="'+r.id+'" data-c="'+(r.contacted?1:0)+'">'+(r.contacted?'✓ 已联系':'标记已联系')+'</button> <button class="eta" data-id="'+r.id+'" data-eta="'+esc(r.eta||'')+'">'+esc(r.eta||'设置到达时间')+'</button></td></tr>'});h+='</tbody></table></div>';var box=document.getElementById('content');box.innerHTML=h;box.onclick=function(e){var x=e.target.closest&&e.target.closest('.mark');if(x)return toggleContacted(x.dataset.id,x.dataset.c==='1'?0:1);x=e.target.closest&&e.target.closest('.eta');if(x)return editEta(x.dataset.id,x.dataset.eta);x=e.target.closest&&e.target.closest('.track');if(x)return editTracking(x.dataset.id,x.dataset.tracking)};box.onchange=function(e){if(e.target.classList.contains('status-sel'))updateStatus(e.target.dataset.id,e.target.value)};renderPager(d)}function renderPager(d){var el=document.getElementById('pager');if(d.pages<=1){el.innerHTML='';return}el.innerHTML='<button '+(state.page<=1?'disabled':'')+' onclick="gotoPage('+(state.page-1)+')">上一页</button><span>第 '+state.page+' / '+d.pages+' 页</span><button '+(state.page>=d.pages?'disabled':'')+' onclick="gotoPage('+(state.page+1)+')">下一页</button>'}function updateStatus(id,status){fetch('/api/intents/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:Number(id),status:status})}).then(function(r){return r.json()}).then(function(d){if(d.ok)load();else alert(d.error||'更新失败')})}function editTracking(id,current){var v=prompt('请输入物流单号',current||'');if(v===null)return;fetch('/api/intents/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:Number(id),tracking:v})}).then(function(r){return r.json()}).then(function(d){if(d.ok)load();else alert(d.error||'保存失败')})}function editEta(id,current){var v=prompt('请输入预计到达时间',current||'');if(v===null)return;fetch('/api/intents/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:Number(id),eta:v})}).then(function(r){return r.json()}).then(function(d){if(d.ok)load();else alert(d.error||'保存失败')})}function toggleContacted(id,contacted){fetch('/api/intents/contacted',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:Number(id),contacted:!!contacted})}).then(function(r){return r.json()}).then(function(d){if(d.ok)load();else alert(d.error||'操作失败')})}function openPrice(){document.getElementById('priceErr').textContent='';document.getElementById('priceRows').innerHTML='加载中…';document.getElementById('priceModal').classList.add('show');fetch('/api/prices').then(function(r){return r.json()}).then(function(d){var p=d.prices||{};document.getElementById('priceRows').innerHTML=goodsEntries().map(function(x){return'<div class="price-row"><span class="price-name">'+esc(x[1])+'</span><input class="price-input" id="p_'+esc(x[0])+'" type="number" step="0.1" min="0.1" value="'+(p[x[0]]===undefined?'':p[x[0]])+'"><span class="price-unit">元/斤</span></div>'}).join('')})}function closePrice(){document.getElementById('priceModal').classList.remove('show')}function savePrices(){var m={},bad=false;goodsEntries().forEach(function(x){var e=document.getElementById('p_'+x[0]),v=e&&parseFloat(e.value);if(!isFinite(v)||v<=0)bad=true;else m[x[0]]=v});if(bad){document.getElementById('priceErr').textContent='每一项都要填写大于 0 的数字';return}fetch('/api/prices',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prices:m})}).then(function(r){return r.json()}).then(function(d){if(d.ok){closePrice();load()}else document.getElementById('priceErr').textContent=d.error||'保存失败'})}function openPwd(){document.getElementById('pwdErr').textContent='';['pwdOld','pwdNew','pwdNew2'].forEach(function(id){document.getElementById(id).value=''}) ;document.getElementById('pwdModal').classList.add('show')}function closePwd(){document.getElementById('pwdModal').classList.remove('show')}function submitPwd(){var o=document.getElementById('pwdOld').value,n=document.getElementById('pwdNew').value,n2=document.getElementById('pwdNew2').value,e=document.getElementById('pwdErr');if(!o)return e.textContent='请输入当前密码';if(n.length<6)return e.textContent='新密码至少 6 位';if(n!==n2)return e.textContent='两次输入的新密码不一致';fetch('/api/change-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({old:o,new:n})}).then(function(r){return r.json()}).then(function(d){if(d.ok){alert('密码已修改，请重新登录');location.href='/login'}else e.textContent=d.error||'修改失败'})}document.getElementById('search').addEventListener('input',function(){if(state.items.length)render({all:state.items.length,pending:0,pages:1,total:state.items.length})});load();
+</script></body></html>
+"""
+
+
 ADMIN_HTML = """<!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>预订意向 · 管理后台</title>
-<style>
-  * { box-sizing: border-box; }
-  body { margin:0; font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
-         background:#FBF7F2; color:#2B2118; }
-  header { background:linear-gradient(135deg,#F08B3C,#D25F1B); color:#fff; padding:20px 28px;
-           display:flex; align-items:center; gap:16px; }
-  header h1 { margin:0; font-size:19px; letter-spacing:1px; }
-  header .who { margin-left:auto; font-size:13px; opacity:.92; }
-  header a.out, header button.out { color:#fff; font-size:13px; text-decoration:none;
-                 border:1px solid rgba(255,255,255,.6); border-radius:7px; padding:5px 12px;
-                 background:transparent; cursor:pointer; font-family:inherit; }
-  header a.out:hover, header button.out:hover { background:rgba(255,255,255,.15); }
-  .bar { display:flex; gap:10px; align-items:center; padding:16px 28px; flex-wrap:wrap; }
-  button, a.btn { border:0; border-radius:8px; padding:9px 16px; font-size:14px;
-                  cursor:pointer; background:#E8762C; color:#fff; text-decoration:none;
-                  font-family:inherit; }
-  button.ghost { background:#fff; color:#E8762C; border:1px solid #E8762C; }
-  button:disabled { opacity:.45; cursor:default; }
-  .filter { display:flex; align-items:center; gap:6px; font-size:13px; color:#6B5D50;
-            cursor:pointer; user-select:none; }
-  .filter input { width:15px; height:15px; accent-color:#E8762C; }
-  .stat { margin-left:auto; font-size:13px; color:#9C8F82; }
-  table { width:calc(100% - 56px); margin:0 28px; border-collapse:collapse;
-          background:#fff; border-radius:12px; overflow:hidden;
-          box-shadow:0 2px 12px rgba(43,33,24,.06); }
-  th, td { padding:12px 14px; text-align:left; font-size:13.5px; border-bottom:1px solid #F4EDE5; }
-  th { background:#FDEEE2; color:#8A5A2B; font-weight:600; white-space:nowrap; }
-  tr:last-child td { border-bottom:0; }
-  td.phone { font-variant-numeric:tabular-nums; }
-  .empty { margin:60px 28px; text-align:center; color:#B5A899; }
-  .note { max-width:260px; color:#6B5D50; }
-  td.addr { max-width:220px; color:#6B5D50; font-size:12.5px; line-height:1.5; }
-  td.money { color:#C0392B; font-weight:600; white-space:nowrap; }
-  .tag { display:inline-block; background:#FDEEE2; color:#E8762C; border-radius:5px;
-         padding:2px 8px; font-size:12px; }
-  .mark { border:1px solid #E8762C; background:#fff; color:#E8762C; border-radius:6px;
-          padding:4px 10px; font-size:12px; cursor:pointer; white-space:nowrap;
-          font-family:inherit; }
-  .mark:hover { background:#FFF6EC; }
-  .mark.done { border-color:#3FA776; background:#EAF7F1; color:#3FA776; }
-  .status-sel { border:1px solid #E8DCCF; border-radius:6px; padding:5px 6px; font-size:12px;
-                font-family:inherit; color:#2B2118; background:#fff; cursor:pointer; }
-  .status-sel:hover { border-color:#E8762C; }
-  .by-cust { font-size:11px; color:#3FA776; margin-top:4px; font-weight:600; }
-  .by-auto { font-size:11px; color:#8A97A6; margin-top:4px; }
-  .eta { border:1px dashed #D8CCC0; background:#fff; color:#6B5D50; border-radius:6px;
-         padding:4px 8px; font-size:11.5px; cursor:pointer; font-family:inherit;
-         max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .eta:hover { border-color:#E8762C; color:#E8762C; }
-  .track { border:1px dashed #D8CCC0; background:#fff; color:#6B5D50; border-radius:6px;
-           padding:4px 8px; font-size:11.5px; cursor:pointer; font-family:inherit;
-           max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .track:hover { border-color:#2F6FB3; color:#2F6FB3; }
-  .table-wrap { overflow-x:auto; }
-  .pager { display:flex; gap:8px; align-items:center; justify-content:center;
-           margin:20px 0 40px; font-size:13px; color:#6B5D50; }
-  .pager button { background:#fff; color:#6B5D50; border:1px solid #E8DCCF; padding:6px 14px; }
-  .pager button:hover:not(:disabled) { border-color:#E8762C; color:#E8762C; }
-  .modal { position:fixed; inset:0; background:rgba(30,22,16,.45); display:none;
-           align-items:center; justify-content:center; z-index:50; }
-  .modal.show { display:flex; }
-  .modal-box { width:340px; background:#fff; border-radius:14px; padding:26px 24px;
-               box-shadow:0 20px 60px rgba(0,0,0,.28); }
-  .modal-box h2 { margin:0 0 4px; font-size:17px; color:#2B2118; }
-  .modal-box p.hint { margin:0 0 14px; font-size:12px; color:#9C8F82; line-height:1.5; }
-  .modal-box label { display:block; font-size:12.5px; color:#6B5D50; margin:14px 0 6px; }
-  .modal-box input { width:100%; padding:10px 12px; font-size:14px; border:1px solid #E8DCCF;
-                     border-radius:8px; outline:0; font-family:inherit; }
-  .modal-box input:focus { border-color:#E8762C; }
-  .modal-err { margin-top:10px; min-height:18px; font-size:12.5px; color:#C0392B; }
-  .modal-actions { display:flex; gap:10px; margin-top:12px; }
-  .modal-actions button { flex:1; }
-  .price-row { display:flex; align-items:center; gap:10px; padding:9px 0;
-               border-bottom:1px solid #F4EDE5; }
-  .price-row:last-child { border-bottom:0; }
-  .price-name { flex:1; font-size:13.5px; color:#2B2118; }
-  .price-input { width:88px; padding:7px 10px; font-size:14px; text-align:right;
-                 border:1px solid #E8DCCF; border-radius:7px; outline:0; font-family:inherit; }
-  .price-input:focus { border-color:#E8762C; }
-  .price-unit { font-size:12px; color:#9C8F82; width:44px; }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>山里红果园 · 管理后台</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f4f6fb; color: #1b2434; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; }
+    button, input, select { font: inherit; }
+    button, a { cursor: pointer; }
+    .app { min-height: 100vh; display: flex; }
+    .side { position: fixed; inset: 0 auto 0 0; width: 200px; padding: 24px 14px; background: #fff; border-right: 1px solid #edf0f7; }
+    .brand { display: flex; gap: 10px; align-items: center; padding: 0 8px 28px; }
+    .brand-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 11px; background: #3b6ff5; color: #fff; }
+    .brand strong, .brand small { display: block; }
+    .brand small, .user, .meta, .empty { color: #7a8699; font-size: 12px; }
+    .nav { display: grid; gap: 5px; }
+    .nav a, .logout { color: #7a8699; text-decoration: none; font-size: 13px; }
+    .nav a { display: block; padding: 11px 12px; border-radius: 10px; }
+    .nav a:hover, .nav a.active { background: #eef3ff; color: #3b6ff5; }
+    .logout { position: absolute; bottom: 22px; left: 26px; }
+    .main { min-width: 0; flex: 1; margin-left: 200px; padding: 28px 34px 44px; }
+    .topbar, .panel-head, .tools { display: flex; align-items: center; gap: 14px; }
+    .topbar { margin-bottom: 26px; }
+    .topbar h1 { margin: 0; font-size: 24px; }
+    .tools { margin-left: auto; }
+    .search { width: 220px; padding: 10px 13px; border: 1px solid #edf0f7; border-radius: 10px; background: #fff; }
+    .btn { padding: 10px 15px; border: 0; border-radius: 10px; background: #3b6ff5; color: #fff; font-size: 13px; }
+    .secondary { border: 1px solid #dce5ff; background: #fff; color: #3b6ff5; }
+    .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 22px; }
+    .stat-card, .panel { border-radius: 16px; background: #fff; box-shadow: 0 2px 12px rgba(20, 40, 80, .06); }
+    .stat-card { padding: 20px 22px; }
+    .stat-card .label { color: #7a8699; font-size: 13px; }
+    .stat-card .num { margin-top: 9px; font-size: 32px; font-weight: 700; }
+    .blue, .money { color: #3b6ff5; }
+    .panel { overflow: hidden; margin-bottom: 22px; }
+    .panel-head { padding: 20px 22px; border-bottom: 1px solid #edf0f7; }
+    .panel-head h2 { margin: 0; font-size: 16px; }
+    .meta { margin-left: auto; }
+    .page-size { padding: 6px 8px; border: 1px solid #dce5ff; border-radius: 7px; color: #3b6ff5; }
+    .goods-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; padding: 18px 22px 22px; }
+    .goods-card { padding: 14px; border: 1px solid #edf0f7; border-radius: 12px; }
+    .goods-meta { display: flex; justify-content: space-between; margin-top: 10px; color: #7a8699; font-size: 12px; }
+    .progress { height: 6px; margin-top: 10px; border-radius: 6px; background: #edf0f7; }
+    .progress i { display: block; height: 100%; border-radius: inherit; background: #3b6ff5; }
+    .monitor-body { padding: 18px 22px 22px; }
+    .trend { width: 100%; height: 220px; }
+    .trend text { fill: #7a8699; font-size: 10px; }
+    .trend rect { fill: #3b6ff5; opacity: .82; }
+    .trend rect:hover { opacity: 1; }
+    .status-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .status-pill { padding: 6px 10px; border-radius: 999px; color: #fff; font-size: 12px; }
+    .submitted { background: #8a94a6; } .confirmed { background: #3b6ff5; } .shipped { background: #e99938; } .arrived { background: #d66a26; } .completed { background: #2a9d62; } .cancelled { background: #d14c4c; }
+    .table-wrap { overflow: auto; }
+    table { width: 100%; min-width: 1110px; border-collapse: collapse; }
+    th, td { padding: 14px 15px; border-bottom: 1px solid #edf0f7; text-align: left; white-space: nowrap; font-size: 12.5px; }
+    th { background: #f8f9fc; color: #7a8699; font-size: 12px; }
+    .addr { max-width: 180px; overflow: hidden; color: #7a8699; text-overflow: ellipsis; }
+    .tag, .status-sel, .mark, .eta, .track { padding: 5px 8px; border: 1px solid #dce5ff; border-radius: 7px; background: #fff; color: #3b6ff5; font-size: 11px; }
+    .tag { background: #eef3ff; }
+    .mark.done { background: #e9f8f0; color: #218653; }
+    .pager { display: flex; justify-content: center; gap: 12px; margin: 22px; font-size: 12px; }
+    .pager button { padding: 7px 12px; border: 1px solid #dce5ff; border-radius: 8px; background: #fff; color: #3b6ff5; }
+    .modal { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(20, 35, 65, .38); z-index: 20; }
+    .modal.show { display: flex; }
+    .modal-box { width: 390px; padding: 25px; border-radius: 16px; background: #fff; }
+    .modal-box label { display: block; margin: 14px 0 6px; color: #7a8699; font-size: 12px; }
+    .modal-box input { width: 100%; padding: 10px 12px; border: 1px solid #dce2ed; border-radius: 9px; }
+    .modal-err { min-height: 18px; margin-top: 10px; color: #d14c4c; font-size: 12px; }
+    .modal-actions { display: flex; gap: 10px; margin-top: 15px; }
+    .modal-actions button { flex: 1; }
+    @media (max-width: 900px) { .app { display: block; } .side { position: relative; width: 100%; height: auto; } .main { margin-left: 0; padding: 22px 16px; } .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .topbar { flex-wrap: wrap; } .tools { width: 100%; margin-left: 0; } .search { flex: 1; width: auto; } }
+  </style>
 </head>
 <body>
-<header>
-  <h1>预订意向 · 管理后台</h1>
-  <span class="who">__USER__</span>
-  <button class="out" onclick="openPwd()">修改密码</button>
-  <a class="out" href="/logout">退出</a>
-</header>
-<div class="bar">
-  <button onclick="load()">刷新</button>
-  <a class="btn" id="csv" href="/api/export.csv">导出 CSV</a>
-  <button class="ghost" onclick="openPrice()">价格管理</button>
-  <label class="filter"><input type="checkbox" id="onlyUn" onchange="gotoPage(1)"> 只看未联系</label>
-  <span class="stat" id="stat"></span>
-</div>
-<div id="content"></div>
-<div class="pager" id="pager"></div>
-
-<div class="modal" id="pwdModal">
-  <div class="modal-box">
-    <h2>修改密码</h2>
-    <p class="hint">修改后所有登录状态会失效，需要用新密码重新登录。</p>
-    <label>当前密码</label>
-    <input type="password" id="pwdOld" autocomplete="current-password">
-    <label>新密码（至少 6 位）</label>
-    <input type="password" id="pwdNew" autocomplete="new-password">
-    <label>确认新密码</label>
-    <input type="password" id="pwdNew2" autocomplete="new-password">
-    <div class="modal-err" id="pwdErr"></div>
-    <div class="modal-actions">
-      <button class="ghost" onclick="closePwd()">取消</button>
-      <button onclick="submitPwd()">确认修改</button>
-    </div>
-  </div>
-</div>
-
-<div class="modal" id="priceModal">
-  <div class="modal-box" style="width:420px">
-    <h2>价格管理</h2>
-    <p class="hint">修改后客户下次打开小程序就会看到新价格。<b>已下的订单不受影响</b>（下单时已锁定价格）。</p>
-    <div id="priceRows"></div>
-    <div class="modal-err" id="priceErr"></div>
-    <div class="modal-actions">
-      <button class="ghost" onclick="closePrice()">取消</button>
-      <button onclick="savePrices()">保存</button>
-    </div>
-  </div>
-</div>
-
-<script>
-var GOODS = __GOODS__;
-var PAGE_SIZE = 20;
-var state = { page: 1 };
-
-function esc(s) {
-  return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
-    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
-  });
-}
-
-function gotoPage(p) {
-  state.page = p;
-  load();
-}
-
-function load() {
-  var only = document.getElementById('onlyUn').checked ? '1' : '0';
-  var url = '/api/intents?page=' + state.page + '&size=' + PAGE_SIZE + '&only=' + only;
-
-  document.getElementById('content').innerHTML = '<div class="empty">加载中…</div>';
-
-  fetch(url)
-    .then(function (r) { return r.json(); })
-    .then(function (d) {
-      if (!d.ok) {
-        document.getElementById('content').innerHTML =
-          '<div class="empty">' + esc(d.error || '加载失败') + '</div>';
-        return;
-      }
-      render(d);
-    })
-    .catch(function (e) {
-      document.getElementById('content').innerHTML =
-        '<div class="empty">请求失败：' + esc(e.message) + '</div>';
-    });
-}
-
-function render(d) {
-  document.getElementById('stat').textContent =
-    '共 ' + d.all + ' 条 · 未联系 ' + d.pending + ' 条';
-  document.getElementById('csv').href = '/api/export.csv';
-
-  if (!d.items.length) {
-    document.getElementById('content').innerHTML =
-      '<div class="empty">' + (d.total ? '这一页没有数据' : '还没有提交记录') + '</div>';
-    renderPager(d);
-    return;
-  }
-
-  var html = '<div class="table-wrap"><table><thead><tr>'
-    + '<th>#</th><th>品种</th><th>数量</th><th>金额</th><th>收货人</th><th>手机</th>'
-    + '<th>收货地址</th><th>期望到货</th><th>备注</th><th>联系</th><th>订单状态</th><th>预计到达</th><th>物流</th><th>提交时间</th>'
-    + '</tr></thead><tbody>';
-
-  d.items.forEach(function (r) {
-    html += '<tr>'
-      + '<td>' + r.id + '</td>'
-      + '<td><span class="tag">' + esc(r.goods_name) + '</span></td>'
-      + '<td>' + esc(r.qty) + ' ' + esc(r.unit) + '</td>'
-      + '<td class="money">¥' + (Number(r.total_price) || 0).toFixed(2) + '</td>'
-      + '<td>' + esc(r.name) + '</td>'
-      + '<td class="phone">' + esc(r.phone) + '</td>'
-      + '<td class="addr">' + esc(r.address || '—') + '</td>'
-      + '<td>' + esc(r.expect_date || '—') + '</td>'
-      + '<td class="note">' + esc(r.note || '—') + '</td>'
-      + '<td><button class="mark' + (r.contacted ? ' done' : '') + '"'
-      + ' data-id="' + r.id + '" data-c="' + (r.contacted ? 1 : 0) + '">'
-      + (r.contacted ? '✓ 已联系' : '标记已联系') + '</button></td>'
-      + '<td><select class="status-sel" data-id="' + r.id + '">'
-      + statusOptions(r.status || 'submitted') + '</select>'
-      + (r.completed_by === 'customer' ? '<div class="by-cust">客户确认收货</div>' : '')
-      + (r.completed_by === 'auto' ? '<div class="by-auto">超时自动完成</div>' : '')
-      + '</td>'
-      + '<td><button class="eta" data-id="' + r.id + '" data-eta="' + esc(r.eta || '') + '">'
-      + (r.eta ? esc(r.eta) : '设置') + '</button></td>'
-      + '<td><button class="track" data-id="' + r.id + '" data-tracking="' + esc(r.tracking || '') + '">'
-      + (r.tracking ? esc(r.tracking) : '填单号') + '</button></td>'
-      + '<td>' + esc(r.created_at) + '</td>'
-      + '</tr>';
-  });
-
-  html += '</tbody></table></div>';
-
-  var box = document.getElementById('content');
-  box.innerHTML = html;
-  box.onclick = function (e) {
-    var mark = e.target.closest ? e.target.closest('.mark') : null;
-    if (mark) {
-      toggleContacted(mark.getAttribute('data-id'), mark.getAttribute('data-c') === '1' ? 0 : 1);
-      return;
-    }
-    var eta = e.target.closest ? e.target.closest('.eta') : null;
-    if (eta) {
-      editEta(eta.getAttribute('data-id'), eta.getAttribute('data-eta'));
-      return;
-    }
-    var track = e.target.closest ? e.target.closest('.track') : null;
-    if (track) {
-      editTracking(track.getAttribute('data-id'), track.getAttribute('data-tracking'));
-    }
-  };
-
-  box.onchange = function (e) {
-    var sel = e.target;
-    if (sel && sel.classList && sel.classList.contains('status-sel')) {
-      updateStatus(sel.getAttribute('data-id'), sel.value);
-    }
-  };
-
-  renderPager(d);
-}
-
-function renderPager(d) {
-  var el = document.getElementById('pager');
-  if (d.pages <= 1) { el.innerHTML = ''; return; }
-  el.innerHTML = ''
-    + '<button ' + (state.page <= 1 ? 'disabled' : '') + ' onclick="gotoPage(' + (state.page - 1) + ')">上一页</button>'
-    + '<span>第 ' + state.page + ' / ' + d.pages + ' 页（本页 ' + d.items.length + ' 条）</span>'
-    + '<button ' + (state.page >= d.pages ? 'disabled' : '') + ' onclick="gotoPage(' + (state.page + 1) + ')">下一页</button>';
-}
-
-function toggleContacted(id, contacted) {
-  fetch('/api/intents/contacted', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: Number(id), contacted: !!contacted })
-  })
-    .then(function (r) { return r.json(); })
-    .then(function (d) {
-      if (d.ok) { load(); } else { alert(d.error || '操作失败'); }
-    })
-    .catch(function (e) { alert('请求失败：' + e.message); });
-}
-
-function openPwd() {
-  document.getElementById('pwdErr').textContent = '';
-  document.getElementById('pwdOld').value = '';
-  document.getElementById('pwdNew').value = '';
-  document.getElementById('pwdNew2').value = '';
-  document.getElementById('pwdModal').classList.add('show');
-  document.getElementById('pwdOld').focus();
-}
-
-function closePwd() {
-  document.getElementById('pwdModal').classList.remove('show');
-}
-
-function pwdErr(msg) {
-  document.getElementById('pwdErr').textContent = msg;
-}
-
-function submitPwd() {
-  var o = document.getElementById('pwdOld').value;
-  var n = document.getElementById('pwdNew').value;
-  var n2 = document.getElementById('pwdNew2').value;
-
-  if (!o) return pwdErr('请输入当前密码');
-  if (n.length < 6) return pwdErr('新密码至少 6 位');
-  if (n !== n2) return pwdErr('两次输入的新密码不一致');
-  if (n === o) return pwdErr('新密码不能和当前密码相同');
-
-  pwdErr('提交中…');
-
-  fetch('/api/change-password', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ old: o, new: n })
-  })
-    .then(function (r) { return r.json(); })
-    .then(function (d) {
-      if (d.ok) {
-        alert('密码已修改，所有登录状态已失效。请用新密码重新登录。');
-        location.href = '/login';
-      } else {
-        pwdErr(d.error || '修改失败');
-      }
-    })
-    .catch(function (e) { pwdErr('请求失败：' + e.message); });
-}
-
-var STATUS_LIST = [
-  ['submitted', '已提交'],
-  ['confirmed', '已确认'],
-  ['shipped', '已发货'],
-  ['arrived', '已到达'],
-  ['completed', '已完成'],
-  ['cancelled', '已取消']
-];
-
-function statusOptions(cur) {
-  return STATUS_LIST.map(function (s) {
-    return '<option value="' + s[0] + '"' + (s[0] === cur ? ' selected' : '') + '>'
-      + s[1] + '</option>';
-  }).join('');
-}
-
-function updateStatus(id, status) {
-  fetch('/api/intents/status', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: Number(id), status: status })
-  })
-    .then(function (r) { return r.json(); })
-    .then(function (d) {
-      if (d.ok) { load(); } else { alert(d.error || '更新失败'); load(); }
-    })
-    .catch(function (e) { alert('请求失败：' + e.message); });
-}
-
-function editEta(id, current) {
-  var v = prompt('预计到达时间（例如：12 月 9 日下午）', current || '');
-  if (v === null) return;
-  fetch('/api/intents/status', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: Number(id), eta: v })
-  })
-    .then(function (r) { return r.json(); })
-    .then(function (d) {
-      if (d.ok) { load(); } else { alert(d.error || '保存失败'); }
-    })
-    .catch(function (e) { alert('请求失败：' + e.message); });
-}
-
-function editTracking(id, current) {
-  var v = prompt('快递公司与单号（例如：顺丰 SF1234567890）', current || '');
-  if (v === null) return;
-  fetch('/api/intents/status', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: Number(id), tracking: v })
-  })
-    .then(function (r) { return r.json(); })
-    .then(function (d) {
-      if (d.ok) { load(); } else { alert(d.error || '保存失败'); }
-    })
-    .catch(function (e) { alert('请求失败：' + e.message); });
-}
-
-function openPrice() {
-  document.getElementById('priceErr').textContent = '';
-  document.getElementById('priceRows').innerHTML = '<div class="hint" style="padding:10px 0">加载中…</div>';
-  document.getElementById('priceModal').classList.add('show');
-
-  fetch('/api/prices')
-    .then(function (r) { return r.json(); })
-    .then(function (d) {
-      if (!d.ok) return;
-      var prices = d.prices || {};
-      var html = Object.keys(GOODS).map(function (id) {
-        var v = prices[id];
-        return '<div class="price-row">'
-          + '<span class="price-name">' + GOODS[id] + '</span>'
-          + '<input class="price-input" id="p_' + id + '" type="number" step="0.1" min="0.1"'
-          + ' value="' + (v === undefined ? '' : v) + '">'
-          + '<span class="price-unit">元/斤</span></div>';
-      }).join('');
-      document.getElementById('priceRows').innerHTML = html;
-    })
-    .catch(function (e) {
-      document.getElementById('priceErr').textContent = '读取失败：' + e.message;
-    });
-}
-
-function closePrice() {
-  document.getElementById('priceModal').classList.remove('show');
-}
-
-function savePrices() {
-  var mapping = {};
-  var bad = false;
-
-  Object.keys(GOODS).forEach(function (id) {
-    var el = document.getElementById('p_' + id);
-    if (!el) return;
-    var v = parseFloat(el.value);
-    if (!isFinite(v) || v <= 0) { bad = true; return; }
-    mapping[id] = v;
-  });
-
-  if (bad) {
-    document.getElementById('priceErr').textContent = '每一项都要填大于 0 的数字';
-    return;
-  }
-
-  document.getElementById('priceErr').textContent = '保存中…';
-
-  fetch('/api/prices', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prices: mapping })
-  })
-    .then(function (r) { return r.json(); })
-    .then(function (d) {
-      if (d.ok) {
-        closePrice();
-        load();
-        alert('价格已更新，共 ' + d.changed + ' 条。客户下次打开小程序即可看到。');
-      } else {
-        document.getElementById('priceErr').textContent = d.error || '保存失败';
-      }
-    })
-    .catch(function (e) {
-      document.getElementById('priceErr').textContent = '请求失败：' + e.message;
-    });
-}
-
-load();
-</script>
+  <div class="app"><aside class="side"><div class="brand"><div class="brand-icon">🍊</div><div><strong>山里红果园</strong><small>管理后台</small></div></div><nav class="nav"><a href="#overview" class="active">⌂ 总览</a><a href="#orders">▤ 订单</a><a href="#prices" onclick="openPrice();return false">¥ 价格管理</a><a href="/api/export.csv" id="csv">⇩ 导出 CSV</a><a href="#password" onclick="openPwd();return false">⚿ 修改密码</a></nav><a class="logout" href="/logout">↪ 退出登录</a></aside>
+    <main class="main"><div class="topbar" id="overview"><div><h1>订单总览</h1><span class="user">欢迎，__USER__</span></div><div class="tools"><input id="search" class="search" placeholder="搜索订单号、姓名或手机号"><button class="btn secondary" onclick="load()">↻ 刷新</button></div></div>
+      <section class="stats"><div class="stat-card"><div class="label">总订单数</div><div class="num blue" id="totalNum">—</div></div><div class="stat-card"><div class="label">进行中</div><div class="num" id="pendingNum">—</div></div><div class="stat-card"><div class="label">已完成</div><div class="num" id="doneNum">—</div></div><div class="stat-card"><div class="label">合计金额（¥）</div><div class="num" id="amountNum">—</div></div></section>
+      <section class="panel"><div class="panel-head"><h2>品种汇总</h2></div><div id="goodsPanel" class="goods-grid"></div></section>
+      <section class="panel"><div class="panel-head"><h2>数据监测</h2></div><div id="monitorPanel" class="monitor-body"></div></section>
+      <section class="panel" id="orders"><div class="panel-head"><h2>订单列表</h2><label class="meta"><input type="checkbox" id="onlyUn" onchange="gotoPage(1)"> 只看未联系 <span id="stat"></span></label><select id="pageSize" class="page-size" onchange="state.page=1;PAGE_SIZE=Number(this.value);load()"><option>10</option><option selected>20</option><option>50</option><option>100</option></select></div><div id="content"></div></section><div class="pager" id="pager"></div></main></div>
+  <div class="modal" id="pwdModal"><div class="modal-box"><h2>修改密码</h2><label>当前密码</label><input type="password" id="pwdOld"><label>新密码</label><input type="password" id="pwdNew"><label>确认新密码</label><input type="password" id="pwdNew2"><div class="modal-err" id="pwdErr"></div><div class="modal-actions"><button class="btn secondary" onclick="closePwd()">取消</button><button class="btn" onclick="submitPwd()">确认修改</button></div></div></div>
+  <div class="modal" id="priceModal"><div class="modal-box"><h2>价格管理</h2><div id="priceRows"></div><div class="modal-err" id="priceErr"></div><div class="modal-actions"><button class="btn secondary" onclick="closePrice()">取消</button><button class="btn" onclick="savePrices()">保存</button></div></div></div>
+  <script>
+    var GOODS=__GOODS__, PAGE_SIZE=20, state={page:1,items:[]};
+    var STATUS_LIST=[['submitted','已提交'],['confirmed','已确认'],['shipped','已发货'],['arrived','已到达'],['completed','已完成'],['cancelled','已取消']];
+    function esc(s){return String(s==null?'':s).replace(/[&<>\"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c];});}
+    function goodsEntries(){return Object.keys(GOODS||{}).map(function(k){return[k,GOODS[k]];});}
+    function gotoPage(n){state.page=n;load();}
+    function load(){var only=document.getElementById('onlyUn').checked?'1':'0';var q=document.getElementById('search').value.trim();document.getElementById('content').innerHTML='<div class="empty">加载中…</div>';fetch('/api/intents?page='+state.page+'&size='+PAGE_SIZE+'&onlyUn='+only+'&only='+only+'&q='+encodeURIComponent(q)).then(function(r){return r.json();}).then(function(d){if(!d.ok)throw Error(d.error||'加载失败');state.items=d.items||[];render(d);}).catch(function(e){document.getElementById('content').innerHTML='<div class="empty">'+esc(e.message)+'</div>';});}
+    function loadStats(){fetch('/api/stats').then(function(r){return r.json();}).then(function(d){if(!d.ok)throw Error(d.error||'统计加载失败');var s=d.summary||{};document.getElementById('totalNum').textContent=s.total||0;document.getElementById('pendingNum').textContent=s.active||0;document.getElementById('doneNum').textContent=s.completed||0;document.getElementById('amountNum').textContent=Number(s.amountAll||0).toFixed(2);var max=Math.max.apply(null,(d.goods||[]).map(function(g){return Number(g.amount)||0;}).concat([1]));document.getElementById('goodsPanel').innerHTML=(d.goods||[]).map(function(g){return'<div class="goods-card"><b>'+esc(g.name)+'</b><div class="goods-meta"><span>'+g.orders+' 单 · '+Number(g.qty).toFixed(2)+' 斤</span><b>¥'+Number(g.amount).toFixed(2)+'</b></div><div class="progress"><i style="width:'+(Number(g.amount)/max*100).toFixed(1)+'%"></i></div></div>';}).join('')||'<div class="empty">暂无品种数据</div>';renderMonitor(d);}).catch(function(e){document.getElementById('monitorPanel').innerHTML='<div class="empty">'+esc(e.message)+'</div>';});}
+    function renderMonitor(d){var daily=d.daily||[],width=760,bottom=156,gap=width/Math.max(daily.length,1),max=Math.max.apply(null,daily.map(function(x){return x.orders;}).concat([1])),bars='';daily.forEach(function(x,i){var bh=x.orders/max*125,xp=i*gap+gap*.22;bars+='<rect x="'+xp.toFixed(1)+'" y="'+(bottom-bh).toFixed(1)+'" width="'+(gap*.56).toFixed(1)+'" height="'+bh.toFixed(1)+'" rx="3"><title>'+esc(x.date)+' · '+x.orders+' 单 · ¥'+Number(x.amount).toFixed(2)+'</title></rect><text x="'+(xp+gap*.28).toFixed(1)+'" y="178" text-anchor="middle">'+esc(x.date.slice(5))+'</text>';});var pills=STATUS_LIST.map(function(x){return'<span class="status-pill '+x[0]+'">'+x[1]+' '+(d.summary[x[0]]||0)+'</span>';});document.getElementById('monitorPanel').innerHTML='<svg class="trend" viewBox="0 0 '+width+' 190"><line x1="0" y1="'+bottom+'" x2="'+width+'" y2="'+bottom+'" stroke="#dce2ed" />'+bars+'</svg><div class="status-row">'+pills.join('')+'</div>';}
+    function statusOptions(cur){return STATUS_LIST.map(function(s){return'<option value="'+s[0]+'"'+(s[0]===cur?' selected':'')+'>'+s[1]+'</option>';}).join('');}
+    function render(d){document.getElementById('stat').textContent=' · 共 '+d.total+' 单';var items=state.items;if(!items.length){document.getElementById('content').innerHTML='<div class="empty">'+(d.total?'没有匹配的订单':'还没有订单')+'</div>';renderPager(d);return;}var h='<div class="table-wrap"><table><thead><tr><th>订单号</th><th>品种</th><th>数量</th><th>金额</th><th>收货人</th><th>手机</th><th>地址</th><th>物流</th><th>状态</th><th>操作</th></tr></thead><tbody>';items.forEach(function(r){h+='<tr><td>#'+esc(r.id)+'</td><td><span class="tag">'+esc(r.goods_name||'')+'</span></td><td>'+esc(r.qty)+' '+esc(r.unit)+'</td><td class="money">¥'+(Number(r.total_price)||0).toFixed(2)+'</td><td>'+esc(r.name)+'</td><td>'+esc(r.phone)+'</td><td class="addr">'+esc(r.address||'—')+'</td><td><button class="track" data-id="'+r.id+'" data-tracking="'+esc(r.tracking||'')+'">'+esc(r.tracking||'填写单号')+'</button></td><td><select class="status-sel" data-id="'+r.id+'">'+statusOptions(r.status||'submitted')+'</select></td><td><button class="mark'+(r.contacted?' done':'')+'" data-id="'+r.id+'" data-c="'+(r.contacted?1:0)+'">'+(r.contacted?'✓ 已联系':'标记已联系')+'</button> <button class="eta" data-id="'+r.id+'" data-eta="'+esc(r.eta||'')+'">'+esc(r.eta||'设置到达时间')+'</button></td></tr>';});h+='</tbody></table></div>';var box=document.getElementById('content');box.innerHTML=h;box.onclick=function(e){var x=e.target.closest&&e.target.closest('.mark');if(x)return toggleContacted(x.dataset.id,x.dataset.c==='1'?0:1);x=e.target.closest&&e.target.closest('.eta');if(x)return editEta(x.dataset.id,x.dataset.eta);x=e.target.closest&&e.target.closest('.track');if(x)return editTracking(x.dataset.id,x.dataset.tracking);};box.onchange=function(e){if(e.target.classList.contains('status-sel'))updateStatus(e.target.dataset.id,e.target.value);};renderPager(d);}
+    function renderPager(d){var el=document.getElementById('pager');if(d.pages<=1){el.innerHTML='';return;}el.innerHTML='<button '+(state.page<=1?'disabled':'')+' onclick="gotoPage('+(state.page-1)+')">上一页</button><span>第 '+state.page+' / '+d.pages+' 页</span><button '+(state.page>=d.pages?'disabled':'')+' onclick="gotoPage('+(state.page+1)+')">下一页</button>';}
+    function updateStatus(id,status){fetch('/api/intents/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:Number(id),status:status})}).then(function(r){return r.json();}).then(function(d){if(d.ok){load();loadStats();}else alert(d.error||'更新失败');});}
+    function editTracking(id,current){var v=prompt('请输入物流单号',current||'');if(v===null)return;fetch('/api/intents/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:Number(id),tracking:v})}).then(function(r){return r.json();}).then(function(d){if(d.ok)load();else alert(d.error||'保存失败');});}
+    function editEta(id,current){var v=prompt('请输入预计到达时间',current||'');if(v===null)return;fetch('/api/intents/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:Number(id),eta:v})}).then(function(r){return r.json();}).then(function(d){if(d.ok)load();else alert(d.error||'保存失败');});}
+    function toggleContacted(id,contacted){fetch('/api/intents/contacted',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:Number(id),contacted:!!contacted})}).then(function(r){return r.json();}).then(function(d){if(d.ok)load();else alert(d.error||'操作失败');});}
+    function openPrice(){document.getElementById('priceErr').textContent='';document.getElementById('priceModal').classList.add('show');fetch('/api/prices').then(function(r){return r.json();}).then(function(d){var p=d.prices||{};document.getElementById('priceRows').innerHTML=goodsEntries().map(function(x){return'<div><span>'+esc(x[1])+'</span><input id="p_'+x[0]+'" type="number" step="0.1" value="'+(p[x[0]]||'')+'"></div>';}).join('');});}
+    function closePrice(){document.getElementById('priceModal').classList.remove('show');}
+    function savePrices(){var m={},bad=false;goodsEntries().forEach(function(x){var v=parseFloat(document.getElementById('p_'+x[0]).value);if(!isFinite(v)||v<=0)bad=true;else m[x[0]]=v;});if(bad){document.getElementById('priceErr').textContent='每一项都要填写大于 0 的数字';return;}fetch('/api/prices',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prices:m})}).then(function(r){return r.json();}).then(function(d){if(d.ok){closePrice();load();}else document.getElementById('priceErr').textContent=d.error||'保存失败';});}
+    function openPwd(){document.getElementById('pwdErr').textContent='';document.getElementById('pwdModal').classList.add('show');} function closePwd(){document.getElementById('pwdModal').classList.remove('show');}
+    function submitPwd(){var o=document.getElementById('pwdOld').value,n=document.getElementById('pwdNew').value,n2=document.getElementById('pwdNew2').value,e=document.getElementById('pwdErr');if(!o)return e.textContent='请输入当前密码';if(n.length<6)return e.textContent='新密码至少 6 位';if(n!==n2)return e.textContent='两次输入的新密码不一致';fetch('/api/change-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({old:o,new:n})}).then(function(r){return r.json();}).then(function(d){if(d.ok)location.href='/login';else e.textContent=d.error||'修改失败';});}
+    document.getElementById('search').addEventListener('input',function(){state.page=1;load();}); load(); loadStats();
+  </script>
 </body>
 </html>
 """
-
 
 # ---------------- HTTP 服务 ----------------
 class Handler(BaseHTTPRequestHandler):
@@ -1313,14 +1077,19 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/intents':
             page = qs.get('page', ['1'])[0]
             size = qs.get('size', [str(PAGE_SIZE_DEFAULT)])[0]
-            only = qs.get('only', ['0'])[0] == '1'
+            only = qs.get('only', qs.get('onlyUn', ['0']))[0] == '1'
+            q = qs.get('q', [''])[0]
             try:
-                data = list_intents(int(page), int(size), only)
+                data = list_intents(int(page), int(size), only, q)
             except ValueError:
                 self._send(400, {'ok': False, 'error': 'page / size 必须是数字'})
                 return
             data['ok'] = True
             self._send(200, data)
+            return
+
+        if path == '/api/stats':
+            self._send(200, stats_intents())
             return
 
         if path == '/api/export.csv':
