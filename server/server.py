@@ -113,7 +113,9 @@ SHIPPING_FEE = 0.0   # 当前活动：包邮
 # ---- 微信登录 / 通知（不配置就自动降级，不影响现有功能）----
 WX_APPID = os.environ.get('WX_APPID', '')          # 小程序 AppID
 WX_SECRET = os.environ.get('WX_SECRET', '')        # 小程序 AppSecret
-NOTIFY_WEBHOOK = os.environ.get('NOTIFY_WEBHOOK', '')  # 新订单通知地址（企业微信/钉钉机器人）
+NOTIFY_WEBHOOK = os.environ.get('NOTIFY_WEBHOOK', '')    # 通用 Webhook（企业微信/钉钉机器人）
+PUSHPLUS_TOKEN = os.environ.get('PUSHPLUS_TOKEN', '')    # PushPlus：推到个人微信
+SERVERCHAN_KEY = os.environ.get('SERVERCHAN_KEY', '')    # Server酱：推到个人微信
 
 # 货物到达后，客户多久不确认就自动完成
 AUTO_COMPLETE_DAYS = 7
@@ -352,10 +354,59 @@ def init_db():
         )
     """)
 
+    # 商品（商家可在后台增删改，不再写死在代码里）
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS goods (
+            id         TEXT PRIMARY KEY,
+            name       TEXT NOT NULL,
+            alias      TEXT DEFAULT '',
+            origin     TEXT DEFAULT '',
+            season     TEXT DEFAULT '',
+            price      REAL DEFAULT 0,
+            unit       TEXT DEFAULT '斤',
+            spec       TEXT DEFAULT '',
+            tag        TEXT DEFAULT '',
+            image      TEXT DEFAULT '',
+            intro      TEXT DEFAULT '',
+            highlights TEXT DEFAULT '',
+            storage    TEXT DEFAULT '',
+            sort       INTEGER DEFAULT 0,
+            active     INTEGER DEFAULT 1,
+            updated_at TEXT
+        )
+    """)
+
+    # 店铺信息（一行，id 固定为 1）
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS shop (
+            id           INTEGER PRIMARY KEY,
+            name         TEXT DEFAULT '',
+            owner        TEXT DEFAULT '',
+            slogan       TEXT DEFAULT '',
+            intro        TEXT DEFAULT '',
+            price_note   TEXT DEFAULT '',
+            phone        TEXT DEFAULT '',
+            wechat       TEXT DEFAULT '',
+            address      TEXT DEFAULT '',
+            shipping_fee REAL DEFAULT 0,
+            min_order    REAL DEFAULT 0,
+            notice       TEXT DEFAULT '',
+            updated_at   TEXT
+        )
+    """)
+
     conn.commit()
     conn.close()
     seed_admin()
     seed_prices()
+    seed_goods()
+    seed_shop()
+    # 运费以店铺设置为准
+    global SHIPPING_FEE
+    try:
+        SHIPPING_FEE = float(get_shop().get('shipping_fee') or 0)
+    except (TypeError, ValueError):
+        SHIPPING_FEE = 0.0
 
 
 def seed_prices():
@@ -403,6 +454,229 @@ def set_prices(mapping):
     conn.commit()
     conn.close()
     return changed
+
+
+# ---------------- 商品与店铺 ----------------
+# 首次启动时写入数据库的默认值（客户可在后台随意改，改完这些常量就不再生效）
+GOODS_SEED = [
+    {'id': 'wogan', 'name': '武鸣沃柑', 'alias': '晚熟杂交柑',
+     'origin': '广西南宁 · 武鸣', 'season': '12 月 — 次年 2 月', 'price': 2.2,
+     'unit': '斤', 'spec': '单果 65–75mm，5 斤 / 10 斤装', 'tag': '主推',
+     'image': '/images/wogan.jpg',
+     'intro': '皮薄易剥，果肉细嫩化渣，糖度普遍在 13–15 度。挂树期长，越到后期越甜。',
+     'highlights': '糖度高、酸度低，适合直接鲜食|果皮薄，剥皮不脏手|耐储运，常温可放 7–10 天',
+     'storage': '阴凉通风处存放，避免暴晒。冷藏可延长至 20 天左右。', 'sort': 1},
+    {'id': 'shatangju', 'name': '四会砂糖橘', 'alias': '十月橘',
+     'origin': '广东肇庆 · 四会', 'season': '11 月 — 次年 1 月', 'price': 1.8,
+     'unit': '斤', 'spec': '单果 35–45mm，5 斤 / 10 斤装', 'tag': '经典',
+     'image': '/images/shatangju.jpg',
+     'intro': '个头小、皮极薄、甜度高，是最有"橘子味"的品种。剥开有一股清冽的香气。',
+     'highlights': '甜度高，几乎无酸|果皮薄，剥时容易沾手|不耐存放，建议 5 天内吃完',
+     'storage': '常温 3–5 天，冷藏不超过 10 天。', 'sort': 2},
+    {'id': 'papagan', 'name': '春见耙耙柑', 'alias': '春见',
+     'origin': '四川眉山 · 丹棱', 'season': '1 月 — 3 月', 'price': 2.8,
+     'unit': '斤', 'spec': '单果 70–85mm，5 斤 / 8 斤装', 'tag': '高端',
+     'image': '/images/papagan.jpg',
+     'intro': '果皮松软好剥，果肉饱满多汁，囊瓣易分离，入口几乎不用嚼。',
+     'highlights': '汁水足，适合老人小孩|皮松易剥，不脏手|果肉细腻，化渣性好',
+     'storage': '常温 5–7 天，冷藏可放 15 天。', 'sort': 3},
+    {'id': 'aiyuan', 'name': '爱媛 38 号果冻橙', 'alias': '果冻橙',
+     'origin': '四川眉山 · 仁寿', 'season': '11 月 — 次年 1 月', 'price': 3.0,
+     'unit': '斤', 'spec': '单果 70–80mm，5 斤装', 'tag': '特色',
+     'image': '/images/aiyuan.jpg',
+     'intro': '果肉细嫩如果冻，可以用吸管吸，也可以像橙子一样切着吃。',
+     'highlights': '果肉呈果冻状，入口即化|汁水极多，可插吸管饮用|皮薄，运输中需防挤压',
+     'storage': '冷藏保存，建议 10 天内食用。', 'sort': 4},
+    {'id': 'nanfeng', 'name': '南丰蜜橘', 'alias': '贡橘',
+     'origin': '江西抚州 · 南丰', 'season': '10 月 — 12 月', 'price': 1.5,
+     'unit': '斤', 'spec': '单果 40–50mm，5 斤 / 10 斤装', 'tag': '历史名种',
+     'image': '/images/nanfeng.jpg',
+     'intro': '栽培历史逾千年，果小皮薄，甜中带一点清酸，风味层次比纯甜品种更丰富。',
+     'highlights': '甜中带酸，风味有层次|果小易食，适合待客|产量有限，上市期短',
+     'storage': '常温 5 天，冷藏 10 天左右。', 'sort': 5},
+]
+
+SHOP_SEED = {
+    'name': '山里红果园',
+    'owner': '关关',
+    'slogan': '产地直发 · 当日采摘 · 坏果包赔',
+    'intro': '自有果园，主产沃柑、砂糖橘、耙耙柑。支持整箱发货与一件代发，可开产地证明。',
+    'price_note': '1.5–3 元/斤，按品种与规格不同',
+    'phone': '18481015746',
+    'wechat': 'gv18481015746',
+    'address': '广西南宁市武鸣区双桥镇',
+    'shipping_fee': 0,
+    'min_order': 0,
+    'notice': '产地直发，预计 2-3 天到达',
+}
+
+
+def seed_goods():
+    """商品表为空时，写入默认商品。"""
+    conn = get_conn()
+    count = conn.execute('SELECT COUNT(*) AS c FROM goods').fetchone()['c']
+    if count == 0:
+        now = time.strftime('%Y-%m-%d %H:%M:%S')
+        for g in GOODS_SEED:
+            conn.execute(
+                'INSERT INTO goods (id, name, alias, origin, season, price, unit, spec, '
+                'tag, image, intro, highlights, storage, sort, active, updated_at) '
+                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)',
+                (g['id'], g['name'], g['alias'], g['origin'], g['season'], g['price'],
+                 g['unit'], g['spec'], g['tag'], g['image'], g['intro'],
+                 g['highlights'], g['storage'], g['sort'], now))
+        conn.commit()
+    conn.close()
+
+
+def seed_shop():
+    """店铺表为空时，写入默认店铺信息。"""
+    conn = get_conn()
+    row = conn.execute('SELECT id FROM shop WHERE id = 1').fetchone()
+    if not row:
+        conn.execute(
+            'INSERT INTO shop (id, name, owner, slogan, intro, price_note, phone, '
+            'wechat, address, shipping_fee, min_order, notice, updated_at) '
+            'VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            (SHOP_SEED['name'], SHOP_SEED['owner'], SHOP_SEED['slogan'],
+             SHOP_SEED['intro'], SHOP_SEED['price_note'], SHOP_SEED['phone'],
+             SHOP_SEED['wechat'], SHOP_SEED['address'], SHOP_SEED['shipping_fee'],
+             SHOP_SEED['min_order'], SHOP_SEED['notice'],
+             time.strftime('%Y-%m-%d %H:%M:%S')))
+        conn.commit()
+    conn.close()
+
+
+def goods_rows(include_inactive=False):
+    conn = get_conn()
+    sql = 'SELECT * FROM goods'
+    if not include_inactive:
+        sql += ' WHERE active = 1'
+    sql += ' ORDER BY sort ASC, id ASC'
+    rows = conn.execute(sql).fetchall()
+    conn.close()
+    return rows
+
+
+def goods_public(g):
+    """给小程序用的商品结构（字段名和 utils/goods.js 保持一致）。"""
+    return {
+        'id': g['id'],
+        'name': g['name'],
+        'alias': g['alias'] or '',
+        'origin': g['origin'] or '',
+        'season': g['season'] or '',
+        'price': str(g['price']),
+        'unit': g['unit'] or '斤',
+        'spec': g['spec'] or '',
+        'tag': g['tag'] or '',
+        'image': g['image'] or '',
+        'desc': g['intro'] or '',
+        'highlights': (g['highlights'] or '').split('|') if g['highlights'] else [],
+        'storage': g['storage'] or '',
+        'active': bool(g['active']),
+    }
+
+
+def upsert_goods(data):
+    """新增或更新一个商品。返回 (ok, 错误信息)。"""
+    gid = str(data.get('id', '') or '').strip()
+    name = str(data.get('name', '') or '').strip()
+    if not gid or not name:
+        return False, '商品编码和名称都必须填'
+
+    try:
+        price = round(float(data.get('price', 0) or 0), 2)
+    except (TypeError, ValueError):
+        return False, '价格必须是数字'
+    if price <= 0 or price > 10000:
+        return False, '价格要在 0 到 10000 之间'
+
+    highlights = data.get('highlights', '')
+    if isinstance(highlights, list):
+        highlights = '|'.join([str(x) for x in highlights if str(x).strip()])
+
+    now = time.strftime('%Y-%m-%d %H:%M:%S')
+    conn = get_conn()
+    conn.execute(
+        'INSERT INTO goods (id, name, alias, origin, season, price, unit, spec, tag, '
+        'image, intro, highlights, storage, sort, active, updated_at) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
+        'ON CONFLICT(id) DO UPDATE SET name=?, alias=?, origin=?, season=?, price=?, '
+        'unit=?, spec=?, tag=?, image=?, intro=?, highlights=?, storage=?, sort=?, '
+        'active=?, updated_at=?',
+        (gid, name, str(data.get('alias', '') or ''), str(data.get('origin', '') or ''),
+         str(data.get('season', '') or ''), price, str(data.get('unit', '斤') or '斤'),
+         str(data.get('spec', '') or ''), str(data.get('tag', '') or ''),
+         str(data.get('image', '') or ''), str(data.get('intro', '') or ''),
+         highlights, str(data.get('storage', '') or ''),
+         int(data.get('sort', 0) or 0), 1 if data.get('active', True) else 0, now,
+         name, str(data.get('alias', '') or ''), str(data.get('origin', '') or ''),
+         str(data.get('season', '') or ''), price, str(data.get('unit', '斤') or '斤'),
+         str(data.get('spec', '') or ''), str(data.get('tag', '') or ''),
+         str(data.get('image', '') or ''), str(data.get('intro', '') or ''),
+         highlights, str(data.get('storage', '') or ''),
+         int(data.get('sort', 0) or 0), 1 if data.get('active', True) else 0, now))
+    # 价格同步到 prices 表，保持"价格以后台为准"
+    conn.execute(
+        'INSERT INTO prices (goods_id, price, updated_at) VALUES (?, ?, ?) '
+        'ON CONFLICT(goods_id) DO UPDATE SET price = ?, updated_at = ?',
+        (gid, price, now, price, now))
+    conn.commit()
+    conn.close()
+    return True, ''
+
+
+def set_goods_active(gid, active):
+    conn = get_conn()
+    cur = conn.execute('UPDATE goods SET active = ?, updated_at = ? WHERE id = ?',
+                       (1 if active else 0, time.strftime('%Y-%m-%d %H:%M:%S'), gid))
+    conn.commit()
+    removed = cur.rowcount
+    conn.close()
+    return removed > 0
+
+
+def delete_goods(gid):
+    conn = get_conn()
+    cur = conn.execute('DELETE FROM goods WHERE id = ?', (gid,))
+    conn.commit()
+    removed = cur.rowcount
+    conn.close()
+    return removed > 0
+
+
+def get_shop():
+    conn = get_conn()
+    row = conn.execute('SELECT * FROM shop WHERE id = 1').fetchone()
+    conn.close()
+    if not row:
+        return dict(SHOP_SEED)
+    return dict(row)
+
+
+def save_shop(data):
+    fields = ['name', 'owner', 'slogan', 'intro', 'price_note', 'phone', 'wechat',
+              'address', 'notice']
+    values = [str(data.get(f, '') or '') for f in fields]
+    try:
+        shipping_fee = round(float(data.get('shipping_fee', 0) or 0), 2)
+        min_order = round(float(data.get('min_order', 0) or 0), 2)
+    except (TypeError, ValueError):
+        return False, '运费和起送价必须是数字'
+
+    conn = get_conn()
+    conn.execute(
+        'UPDATE shop SET name=?, owner=?, slogan=?, intro=?, price_note=?, phone=?, '
+        'wechat=?, address=?, notice=?, shipping_fee=?, min_order=?, updated_at=? '
+        'WHERE id = 1',
+        values + [shipping_fee, min_order, time.strftime('%Y-%m-%d %H:%M:%S')])
+    conn.commit()
+    conn.close()
+
+    global SHIPPING_FEE
+    SHIPPING_FEE = shipping_fee
+    return True, ''
 
 
 def seed_admin():
@@ -794,19 +1068,71 @@ def wx_code_to_openid(code):
 
 
 # ---------------- 新订单通知 ----------------
+def _order_text(payload):
+    """把订单信息拼成一段人看的话。"""
+    lines = ['收到新订单']
+    if payload.get('name'):
+        lines.append('收货人：%s' % payload.get('name'))
+    if payload.get('phone'):
+        lines.append('手机：%s' % payload.get('phone'))
+    if payload.get('goodsName'):
+        lines.append('商品：%s × %s' % (payload.get('goodsName'), payload.get('qty')))
+    if payload.get('items'):
+        detail = '、'.join('%s×%s' % (i.get('goodsId', ''), i.get('qty', ''))
+                           for i in payload['items'])
+        lines.append('商品：%s' % detail)
+    if payload.get('total') is not None:
+        lines.append('金额：¥%s' % payload.get('total'))
+    if payload.get('address'):
+        lines.append('地址：%s' % payload.get('address'))
+    if payload.get('id'):
+        lines.append('订单号：%s' % payload.get('id'))
+    if payload.get('groupNo'):
+        lines.append('批次号：%s' % payload.get('groupNo'))
+    return '\n'.join(lines)
+
+
 def notify_new_order(payload):
-    """有新订单时推给商家。没配置 NOTIFY_WEBHOOK 就什么都不做。"""
-    if not NOTIFY_WEBHOOK:
-        return
+    """有新订单时推给商家。
+
+    支持三种通道，按优先级：
+      1. PUSHPLUS_TOKEN   → PushPlus，推到个人微信
+      2. SERVERCHAN_KEY   → Server酱，推到个人微信
+      3. NOTIFY_WEBHOOK   → 通用机器人（企业微信/钉钉）
+    都没配置就什么都不做。
+    """
+    text = _order_text(payload)
+
+    def post_json(url, body_obj):
+        body = json.dumps(body_obj, ensure_ascii=False).encode('utf-8')
+        req = urllib.request.Request(
+            url, data=body, headers={'Content-Type': 'application/json'})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            return resp.read().decode('utf-8', 'ignore')[:200]
 
     def worker():
         try:
-            body = json.dumps(payload, ensure_ascii=False).encode('utf-8')
-            req = urllib.request.Request(
-                NOTIFY_WEBHOOK, data=body,
-                headers={'Content-Type': 'application/json'})
-            urllib.request.urlopen(req, timeout=6).read()
-            print('  已发送新订单通知')
+            if PUSHPLUS_TOKEN:
+                r = post_json('https://www.pushplus.plus/send', {
+                    'token': PUSHPLUS_TOKEN,
+                    'title': '山里红果园 · 新订单',
+                    'content': text.replace('\n', '<br>'),
+                    'template': 'html',
+                })
+                print('  已通过 PushPlus 发送：%s' % r)
+            elif SERVERCHAN_KEY:
+                r = post_json('https://sctapi.ftqq.com/%s.send' % SERVERCHAN_KEY,
+                              {'title': '山里红果园 · 新订单', 'desp': text})
+                print('  已通过 Server酱 发送：%s' % r)
+            elif NOTIFY_WEBHOOK:
+                r = post_json(NOTIFY_WEBHOOK, {
+                    'msgtype': 'text',
+                    'text': {'content': text},
+                    'order': payload,
+                })
+                print('  已发送通知：%s' % r)
+            else:
+                return
         except Exception as e:
             print('  通知发送失败：%s' % e)
 
@@ -1296,7 +1622,7 @@ ADMIN_HTML = """<!doctype html>
   </style>
 </head>
 <body>
-  <div class="app"><aside class="side"><div class="brand"><div class="brand-icon">🍊</div><div><strong>山里红果园</strong><small>管理后台</small></div></div><nav class="nav"><a href="#overview" class="active">⌂ 总览</a><a href="#orders">▤ 订单</a><a href="#prices" onclick="openPrice();return false">¥ 价格管理</a><a href="/api/export.csv" id="csv">⇩ 导出 CSV</a><a href="#password" onclick="openPwd();return false">⚿ 修改密码</a></nav><a class="logout" href="/logout">↪ 退出登录</a></aside>
+  <div class="app"><aside class="side"><div class="brand"><div class="brand-icon">🍊</div><div><strong>山里红果园</strong><small>管理后台</small></div></div><nav class="nav"><a href="#overview" class="active">⌂ 总览</a><a href="#orders">▤ 订单</a><a href="/admin/goods">☰ 商品管理</a><a href="/admin/shop">⚙ 店铺设置</a><a href="#prices" onclick="openPrice();return false">¥ 价格管理</a><a href="/api/export.csv" id="csv">⇩ 导出 CSV</a><a href="#password" onclick="openPwd();return false">⚿ 修改密码</a></nav><a class="logout" href="/logout">↪ 退出登录</a></aside>
     <main class="main"><div class="topbar" id="overview"><div><h1>订单总览</h1><span class="user">欢迎，__USER__</span></div><div class="tools"><input id="search" class="search" placeholder="搜索订单号、姓名或手机号"><button class="btn secondary" onclick="load()">↻ 刷新</button></div></div>
       <section class="stats"><div class="stat-card"><div class="label">总订单数</div><div class="num blue" id="totalNum">—</div></div><div class="stat-card"><div class="label">进行中</div><div class="num" id="pendingNum">—</div></div><div class="stat-card"><div class="label">已完成</div><div class="num" id="doneNum">—</div></div><div class="stat-card"><div class="label">合计金额（¥）</div><div class="num" id="amountNum">—</div></div></section>
       <section class="panel"><div class="panel-head"><h2>品种汇总</h2></div><div id="goodsPanel" class="goods-grid"></div></section>
@@ -1423,6 +1749,23 @@ class Handler(BaseHTTPRequestHandler):
                        'text/html; charset=utf-8')
             return
 
+        # 商品管理 / 店铺设置：独立 HTML 文件，方便改样式
+        if path in ('/admin/goods', '/admin/shop'):
+            user = self._current_user()
+            if not user:
+                self._redirect('/login')
+                return
+            fname = 'goods.html' if path == '/admin/goods' else 'shop.html'
+            fp = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static', fname)
+            try:
+                with open(fp, encoding='utf-8') as f:
+                    html = f.read().replace('__USER__', user)
+            except Exception as e:
+                self._send(500, '页面文件读不到：%s' % e, 'text/plain; charset=utf-8')
+                return
+            self._send(200, html, 'text/html; charset=utf-8')
+            return
+
         if path == '/logout':
             drop_session(self._cookie_token())
             self._redirect('/login', {'Set-Cookie': 'sid=; Path=/; Max-Age=0'})
@@ -1448,6 +1791,34 @@ class Handler(BaseHTTPRequestHandler):
                 'names': GOODS_NAMES,
                 'shippingFee': SHIPPING_FEE,
             })
+            return
+
+        # 商品列表（公开，小程序首页用）
+        if path == '/api/goods':
+            include_inactive = (qs.get('all', ['0'])[0] == '1')
+            if include_inactive and not self._current_user():
+                include_inactive = False
+            rows = goods_rows(include_inactive)
+            self._send(200, {'ok': True,
+                             'items': [goods_public(g) for g in rows]})
+            return
+
+        # 店铺信息（公开）
+        if path == '/api/shop':
+            shop = get_shop()
+            self._send(200, {'ok': True, 'shop': {
+                'name': shop.get('name', ''),
+                'owner': shop.get('owner', ''),
+                'slogan': shop.get('slogan', ''),
+                'desc': shop.get('intro', ''),
+                'priceNote': shop.get('price_note', ''),
+                'phone': shop.get('phone', ''),
+                'wechat': shop.get('wechat', ''),
+                'address': shop.get('address', ''),
+                'shippingFee': shop.get('shipping_fee', 0),
+                'minOrder': shop.get('min_order', 0),
+                'notice': shop.get('notice', ''),
+            }})
             return
 
         # 全部品种的星级汇总（首页显示用）
@@ -1966,6 +2337,45 @@ class Handler(BaseHTTPRequestHandler):
         # 以下需要登录
         if not self._current_user():
             self._send(401, {'ok': False, 'error': '未登录'})
+            return
+
+        # 商品：新增 / 更新
+        if path == '/api/admin/goods':
+            ok, err = upsert_goods(data)
+            if not ok:
+                self._send(400, {'ok': False, 'error': err})
+                return
+            print('  商品已保存：%s' % data.get('id'))
+            self._send(200, {'ok': True, 'id': data.get('id')})
+            return
+
+        # 商品：上架 / 下架
+        if path == '/api/admin/goods/active':
+            gid = str(data.get('id', '') or '').strip()
+            if not set_goods_active(gid, bool(data.get('active'))):
+                self._send(404, {'ok': False, 'error': '商品不存在'})
+                return
+            self._send(200, {'ok': True})
+            return
+
+        # 商品：删除
+        if path == '/api/admin/goods/delete':
+            gid = str(data.get('id', '') or '').strip()
+            if not delete_goods(gid):
+                self._send(404, {'ok': False, 'error': '商品不存在'})
+                return
+            print('  商品已删除：%s' % gid)
+            self._send(200, {'ok': True})
+            return
+
+        # 店铺信息
+        if path == '/api/admin/shop':
+            ok, err = save_shop(data)
+            if not ok:
+                self._send(400, {'ok': False, 'error': err})
+                return
+            print('  店铺信息已保存')
+            self._send(200, {'ok': True})
             return
 
         if path == '/api/prices':

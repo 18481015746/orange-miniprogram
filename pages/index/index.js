@@ -1,12 +1,12 @@
 const { SHOP, GOODS } = require('../../utils/goods')
 const { API_BASE } = require('../../utils/config')
-const prices = require('../../utils/prices')
+const catalog = require('../../utils/catalog')
 const cart = require('../../utils/cart')
 
 Page({
   data: {
-    shop: SHOP,
-    goods: prices.withCachedPrices(GOODS),
+    shop: catalog.getShop(),
+    goods: catalog.getGoods(),
     qtyMap: {},
     cartItems: [],
     cartCount: 0,
@@ -16,18 +16,22 @@ Page({
 
   onLoad() {
     this.refreshCart()
-    this.refreshPrices()
+    this.refreshCatalog()
   },
 
   onShow() {
     this.refreshCart()
-    this.refreshPrices()
+    this.refreshCatalog()
   },
 
-  refreshPrices() {
-    prices.refresh(GOODS, (err, list) => {
-      if (!err) {
-        this.setData({ goods: list }, () => this.refreshReviews())
+  // 商品和店铺信息都从服务端拉，商家改了后台不用发版
+  refreshCatalog() {
+    catalog.refresh((r) => {
+      const patch = {}
+      if (r.goods) patch.goods = r.goods
+      if (r.shop) patch.shop = r.shop
+      if (Object.keys(patch).length) {
+        this.setData(patch, () => this.refreshReviews())
       } else {
         this.refreshReviews()
       }
@@ -66,8 +70,7 @@ Page({
   },
 
   findGoods(id) {
-    return this.data.goods.filter(item => item.id === id)[0] ||
-      GOODS.filter(item => item.id === id)[0]
+    return catalog.findGoods(id) || GOODS.filter(item => item.id === id)[0]
   },
 
   onAdd(e) {

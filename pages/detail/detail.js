@@ -1,29 +1,33 @@
 const { SHOP, GOODS } = require('../../utils/goods')
 const { API_BASE } = require('../../utils/config')
-const prices = require('../../utils/prices')
+const catalog = require('../../utils/catalog')
 const cart = require('../../utils/cart')
 
 Page({
   data: {
     goods: null,
-    shop: SHOP,
+    shop: catalog.getShop(),
     reviews: [],
     reviewAvg: 0,
     reviewCount: 0
   },
 
   onLoad(options) {
-    const goods = GOODS.filter(g => g.id === options.id)[0]
+    const goods = catalog.findGoods(options.id) || GOODS.filter(g => g.id === options.id)[0]
     if (!goods) {
       wx.showToast({ title: '没有找到这个品种', icon: 'none' })
       return
     }
     wx.setNavigationBarTitle({ title: goods.name })
+    this.setData({ goods })
 
-    // 先用缓存价格显示，再拉服务端最新
-    this.setData({ goods: prices.withCachedPrices([goods])[0] })
-    prices.refresh([goods], (err, list) => {
-      if (!err) this.setData({ goods: list[0] })
+    // 拉最新商品信息（商家可能在后台改过）
+    catalog.refresh((r) => {
+      if (r.goods) {
+        const latest = r.goods.filter(g => g.id === options.id)[0]
+        if (latest) this.setData({ goods: latest })
+      }
+      if (r.shop) this.setData({ shop: r.shop })
     })
 
     this.loadReviews(goods.id)

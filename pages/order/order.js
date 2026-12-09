@@ -3,13 +3,13 @@ const { API_BASE } = require('../../utils/config')
 const queue = require('../../utils/queue')
 const device = require('../../utils/device')
 const auth = require('../../utils/auth')
-const prices = require('../../utils/prices')
+const catalog = require('../../utils/catalog')
 const cart = require('../../utils/cart')
 
 Page({
   data: {
-    shop: SHOP,
-    goodsList: prices.withCachedPrices(GOODS),
+    shop: catalog.getShop(),
+    goodsList: catalog.getGoods(),
     goodsIndex: 0,
     cartMode: false,
     cartItems: [],
@@ -46,16 +46,21 @@ Page({
     }
 
     if (options.goodsId) {
-      const idx = GOODS.findIndex(g => g.id === options.goodsId)
+      const idx = catalog.getGoods().findIndex(g => g.id === options.goodsId)
       if (idx >= 0) {
         this.setData({ goodsIndex: idx })
       }
     }
     this.recompute()
 
-    // 价格以服务端为准
-    prices.refresh(GOODS, (err, list) => {
-      if (!err) this.setData({ goodsList: list }, () => this.recompute())
+    // 商品和店铺信息以服务端为准
+    catalog.refresh((r) => {
+      const patch = {}
+      if (r.goods) patch.goodsList = r.goods
+      if (r.shop) patch.shop = r.shop
+      if (Object.keys(patch).length) {
+        this.setData(patch, () => this.recompute())
+      }
     })
   },
 

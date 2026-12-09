@@ -101,7 +101,10 @@ def main():
     s, d = request(pub, 'GET', '/api/prices')
     check('读取价格成功', s == 200 and d.get('ok'), str(s))
     prices = d.get('prices', {}) if isinstance(d, dict) else {}
-    check('五个品种都有价', len(prices) == 5, str(prices))
+    # 商家可以自己加商品，所以这里只要求默认的 5 个品种都在
+    base_goods = ['wogan', 'shatangju', 'papagan', 'aiyuan', 'nanfeng']
+    missing = [g for g in base_goods if g not in prices]
+    check('默认五个品种都有价', not missing, '缺少 ' + ','.join(missing) if missing else '')
     wogan_price = prices.get('wogan', 0)
     check('沃柑价格 > 0', wogan_price > 0, str(wogan_price))
 
