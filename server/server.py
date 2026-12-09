@@ -141,6 +141,69 @@ def verify_password(password, salt_hex, hash_hex):
     return hmac.compare_digest(calc, hash_hex)
 
 
+# ---------------- 恢复码 ----------------
+# 用途：账号被锁定时，不需要登服务器就能自救。
+# 不用手机号当凭证，因为管理员账号本身就是手机号，等于没保密。
+RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'   # 去掉 0/O、1/I 这种易混字符
+
+
+def generate_recovery_code(length=16):
+    """生成 ABCD-EFGH-IJKL-MNOP 形式的恢复码。"""
+    raw = ''.join(secrets.choice(RECOVERY_ALPHABET) for _ in range(length))
+    return '-'.join(raw[i:i + 4] for i in range(0, length, 4))
+
+
+def normalize_code(code):
+    """恢复码比较前统一处理：去掉横线和空格，转大写。"""
+    return re.sub(r'[^A-Za-z0-9]', '', str(code or '')).upper()
+
+
+def set_recovery_code(username, code):
+    salt, h = hash_password(normalize_code(code))
+    conn = get_conn()
+    conn.execute('UPDATE users SET recovery_salt = ?, recovery_hash = ? WHERE username = ?',
+                 (salt, h, username))
+    conn.commit()
+    conn.close()
+
+
+def verify_recovery_code(username, code):
+    conn = get_conn()
+    row = conn.execute(
+        'SELECT recovery_salt, recovery_hash FROM users WHERE username = ?',
+        (username,)).fetchone()
+    conn.close()
+    if not row or not row['recovery_salt'] or not row['recovery_hash']:
+        return False
+    return verify_password(normalize_code(code), row['recovery_salt'], row['recovery_hash'])
+
+
+def ensure_recovery_code():
+    """第一次启动时生成恢复码，明文写进 data/recovery_code.txt。"""
+    conn = get_conn()
+    row = conn.execute('SELECT recovery_hash FROM users WHERE username = ?',
+                       (ADMIN_USERNAME,)).fetchone()
+    conn.close()
+    if row and row['recovery_hash']:
+        return
+
+    code = generate_recovery_code()
+    set_recovery_code(ADMIN_USERNAME, code)
+
+    os.makedirs(DB_DIR, exist_ok=True)
+    path = os.path.join(DB_DIR, 'recovery_code.txt')
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write('管理员账号恢复码\n'
+                '================\n\n'
+                '账号：%s\n'
+                '恢复码：%s\n\n'
+                '用途：账号被锁定时，在登录页点「用恢复码解锁」，输入这串码即可。\n'
+                '注意：这个文件只生成一次，请抄到纸上或存进密码管理器，然后删掉它。\n'
+                % (ADMIN_USERNAME, code))
+    print('  已生成恢复码，写入：%s' % path)
+    print('  恢复码：%s' % code)
+
+
 # ---------------- 数据库 ----------------
 def get_conn():
     os.makedirs(DB_DIR, exist_ok=True)
@@ -197,12 +260,21 @@ def init_db():
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS users (
-            username   TEXT PRIMARY KEY,
-            salt       TEXT NOT NULL,
-            pwd_hash   TEXT NOT NULL,
-            created_at TEXT
+            username      TEXT PRIMARY KEY,
+            salt          TEXT NOT NULL,
+            pwd_hash      TEXT NOT NULL,
+            created_at    TEXT,
+            recovery_salt TEXT DEFAULT '',
+            recovery_hash TEXT DEFAULT ''
         )
     """)
+
+    # 老库补列（新建的库已经有这两个字段了）
+    user_cols = [r[1] for r in conn.execute('PRAGMA table_info(users)').fetchall()]
+    for col, decl in [('recovery_salt', "TEXT DEFAULT ''"),
+                      ('recovery_hash', "TEXT DEFAULT ''")]:
+        if col not in user_cols:
+            conn.execute('ALTER TABLE users ADD COLUMN %s %s' % (col, decl))
 
     # 登录失败记录：错 3 次锁 24 小时
     conn.execute("""
@@ -312,6 +384,9 @@ def seed_admin():
 
     conn.commit()
     conn.close()
+
+    # 确保有恢复码：账号被锁时的自救手段
+    ensure_recovery_code()
 
 
 def find_user(username):
@@ -801,6 +876,59 @@ LOGIN_HTML = """<!doctype html>
     <input name="password" type="password" autocomplete="current-password">
     <button type="submit">登录</button>
     __ERROR__
+    <p class="sub" style="margin-top:18px">
+      账号被锁了？<a href="/unlock" style="color:#E8762C">用恢复码解锁</a>
+    </p>
+  </form>
+</body>
+</html>
+"""
+
+
+UNLOCK_HTML = """<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>解锁 · 山里红果园</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+         background:#FBF7F1; color:#2B2118;
+         font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif; }
+  .box { width:360px; padding:34px 30px; background:#fff; border-radius:16px;
+         box-shadow:0 10px 40px rgba(88,60,30,.10); }
+  h1 { margin:0 0 6px; font-size:20px; }
+  .sub { margin:0 0 22px; font-size:13px; color:#9C8F82; line-height:1.6; }
+  label { display:block; margin:14px 0 6px; font-size:13px; color:#5C5045; }
+  input { width:100%; padding:11px 12px; font-size:16px; letter-spacing:1px;
+          border:1px solid #E4DACD; border-radius:9px; outline:0; font-family:inherit; }
+  input:focus { border-color:#E8762C; }
+  button { width:100%; margin-top:22px; padding:12px; font-size:15px; font-weight:600;
+           color:#fff; background:#E8762C; border:0; border-radius:9px; cursor:pointer;
+           font-family:inherit; }
+  button:hover { background:#D25F1B; }
+  .err { margin-top:16px; padding:10px 12px; background:#FDECEA; color:#C0392B;
+         font-size:13px; border-radius:8px; }
+  .ok { margin-top:16px; padding:10px 12px; background:#EAF7EF; color:#2E8B57;
+        font-size:13px; border-radius:8px; }
+  .back { display:block; margin-top:18px; text-align:center; font-size:13px;
+          color:#9C8F82; text-decoration:none; }
+</style>
+</head>
+<body>
+  <form class="box" method="post" action="/unlock">
+    <h1>账号解锁</h1>
+    <p class="sub">
+      输入恢复码解除锁定。恢复码是首次启动时生成的那串字符，
+      形如 ABCD-EFGH-IJKL-MNOP，写在服务器的 data/recovery_code.txt 里。
+    </p>
+    <label>恢复码</label>
+    <input name="code" autocomplete="off" autofocus
+           placeholder="ABCD-EFGH-IJKL-MNOP">
+    <button type="submit">解锁</button>
+    __ERROR__
+    <a class="back" href="/login">返回登录</a>
   </form>
 </body>
 </html>
@@ -1006,6 +1134,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, LOGIN_HTML.replace('__ERROR__', ''), 'text/html; charset=utf-8')
             return
 
+        if path == '/unlock':
+            self._send(200, UNLOCK_HTML.replace('__ERROR__', ''),
+                       'text/html; charset=utf-8')
+            return
+
         if path == '/logout':
             drop_session(self._cookie_token())
             self._redirect('/login', {'Set-Cookie': 'sid=; Path=/; Max-Age=0'})
@@ -1142,6 +1275,32 @@ class Handler(BaseHTTPRequestHandler):
 
         length = int(self.headers.get('Content-Length') or 0)
         raw_body = self.rfile.read(length) if length else b''
+
+        # 用恢复码解锁（账号被锁时的自救通道）
+        if path == '/unlock':
+            form = urllib.parse.parse_qs(raw_body.decode('utf-8', 'ignore'))
+            code = (form.get('code', [''])[0] or '').strip()
+
+            if not code:
+                self._send(400, UNLOCK_HTML.replace(
+                    '__ERROR__', '<div class="err">请输入恢复码</div>'),
+                    'text/html; charset=utf-8')
+                return
+
+            if not verify_recovery_code(ADMIN_USERNAME, code):
+                self._send(401, UNLOCK_HTML.replace(
+                    '__ERROR__', '<div class="err">恢复码不正确</div>'),
+                    'text/html; charset=utf-8')
+                print('  恢复码验证失败（来源 %s）' % self.client_ip())
+                return
+
+            clear_failures(ADMIN_USERNAME)
+            clear_failures('ip:' + self.client_ip())
+            print('  %s 使用恢复码解锁成功' % ADMIN_USERNAME)
+            self._send(200, UNLOCK_HTML.replace(
+                '__ERROR__', '<div class="ok">已解锁，请返回登录页重新登录。</div>'),
+                'text/html; charset=utf-8')
+            return
 
         # 登录表单是 form-encoded，其余是 JSON
         if path == '/login':

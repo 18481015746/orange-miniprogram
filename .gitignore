@@ -19,3 +19,4 @@ server/_libs/
 
 # 本地环境变量文件
 .env
+server/data/recovery_code.txt
