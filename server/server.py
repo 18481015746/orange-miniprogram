@@ -47,15 +47,24 @@ KEY_PATH = os.path.join(BASE_DIR, 'certs', 'server.key')
 #                   server/data/initial_password.txt
 ADMIN_USERNAME = os.environ.get('ADMIN_USERNAME', '18481015746')
 ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD', '')
-SESSION_TTL = 12 * 3600          # 登录有效期 12 小时
-PAGE_SIZE_DEFAULT = 20
+SESSION_TTL = 2 * 3600           # 登录有效期 2 小时（原 12 小时，缩短降低风险）
+PAGE_SIZE_DEFAULT = 15
 PAGE_SIZE_MAX = 100
 
 PHONE_RE = re.compile(r'^1\d{10}$')
 SESSIONS = {}                    # token -> {'user': str, 'exp': float}
 
-LOCK_THRESHOLD = 3               # 连续失败几次锁定
-LOCK_SECONDS = 24 * 3600         # 锁定时长：24 小时
+# ---- 登录防护 ----
+# 账号级：错太多次锁一小会儿，但不能锁太久
+# （否则别人故意输错，就能把你锁在门外 24 小时）
+LOCK_THRESHOLD = 5               # 同一账号连续失败几次锁定
+LOCK_SECONDS = 5 * 60            # 账号锁 5 分钟
+
+# IP 级：同一来源疯狂尝试就封它，不影响你自己
+IP_LOCK_THRESHOLD = 10           # 同一 IP 累计失败次数
+IP_LOCK_SECONDS = 15 * 60        # 封 15 分钟
+
+MIN_PASSWORD_LEN = 12            # 新密码最短长度
 
 # 订单状态流转
 STATUS_FLOW = [
@@ -333,16 +342,25 @@ def fail_count(username):
     return row['fails'] if row else 0
 
 
-def register_failure(username):
-    """记一次失败。返回 (已失败次数, 是否刚刚被锁定)。"""
+def register_failure(username, threshold=None, seconds=None):
+    """记一次失败。返回 (已失败次数, 是否刚刚被锁定)。
+
+    threshold / seconds 不传时用账号级的默认值；
+    记 IP 失败时传 IP 级的阈值。
+    """
+    if threshold is None:
+        threshold = LOCK_THRESHOLD
+    if seconds is None:
+        seconds = LOCK_SECONDS
+
     fails = fail_count(username) + 1
     locked = False
     locked_until = 0
 
-    if fails >= LOCK_THRESHOLD:
+    if fails >= threshold:
         locked = True
-        locked_until = time.time() + LOCK_SECONDS
-        fails = 0   # 归零：24 小时后再给 3 次机会
+        locked_until = time.time() + seconds
+        fails = 0   # 归零：锁定期过后重新计数
 
     conn = get_conn()
     conn.execute(
@@ -788,16 +806,6 @@ LOGIN_HTML = """<!doctype html>
 </html>
 """
 
-LEGACY_ADMIN_HTML = """<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>山里红果园 · 管理后台</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#F4F6FB;color:#1B2434;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}button,input,select{font:inherit}button,a{cursor:pointer}.app{min-height:100vh;display:flex}.side{position:fixed;inset:0 auto 0 0;width:200px;background:#fff;border-right:1px solid #EDF0F7;padding:24px 14px;z-index:5}.brand{display:flex;gap:10px;align-items:center;padding:0 8px 28px}.brand-icon{width:34px;height:34px;border-radius:11px;background:#3B6FF5;color:#fff;display:grid;place-items:center;font-size:19px}.brand strong{font-size:14px;display:block}.brand small{display:block;color:#7A8699;font-size:11px;margin-top:3px}.nav{display:grid;gap:5px}.nav a{display:flex;align-items:center;gap:11px;padding:11px 12px;border-radius:10px;color:#7A8699;text-decoration:none;font-size:13px}.nav a:hover,.nav a.active{background:#EEF3FF;color:#3B6FF5}.nav .ico{width:18px;text-align:center;font-size:16px}.logout{position:absolute;bottom:22px;left:26px;color:#7A8699;text-decoration:none;font-size:13px}.main{margin-left:200px;flex:1;padding:28px 34px 44px;min-width:0}.topbar{display:flex;align-items:center;gap:14px;margin-bottom:26px}.topbar h1{font-size:24px;margin:0}.topbar .user{color:#7A8699;font-size:13px}.tools{margin-left:auto;display:flex;gap:10px}.search{width:220px;padding:10px 13px;border:1px solid #EDF0F7;border-radius:10px;background:#fff;outline:0}.btn{border:0;border-radius:10px;padding:10px 15px;background:#3B6FF5;color:#fff;font-size:13px}.btn.secondary{background:#fff;color:#3B6FF5;border:1px solid #DCE5FF}.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:22px}.stat-card,.panel{background:#fff;border-radius:16px;box-shadow:0 2px 12px rgba(20,40,80,.06)}.stat-card{padding:20px 22px}.stat-card .label{color:#7A8699;font-size:13px}.stat-card .num{font-size:32px;font-weight:700;margin-top:9px}.stat-card .num.blue{color:#3B6FF5}.panel{overflow:hidden}.panel-head{display:flex;align-items:center;padding:20px 22px;border-bottom:1px solid #EDF0F7}.panel-head h2{font-size:16px;margin:0}.panel-head .meta{margin-left:auto;color:#7A8699;font-size:12px}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:1110px}th,td{padding:14px 15px;text-align:left;border-bottom:1px solid #EDF0F7;font-size:12.5px;white-space:nowrap}th{background:#F8F9FC;color:#7A8699;font-weight:600;font-size:12px}tbody tr:hover{background:#F5F8FF}.money{color:#3B6FF5;font-weight:700}.addr{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#7A8699}.tag{display:inline-block;padding:5px 9px;border-radius:7px;font-size:11px;background:#EEF3FF;color:#3B6FF5}.status-sel{border:0;border-radius:7px;padding:6px 7px;background:#EEF3FF;color:#3B6FF5;font-size:11px}.mark,.eta,.track{border:1px solid #DCE5FF;background:#fff;color:#3B6FF5;border-radius:7px;padding:5px 8px;font-size:11px}.mark.done{background:#E9F8F0;border-color:#BDE9CF;color:#218653}.eta,.track{border-style:dashed;color:#7A8699;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.empty{padding:70px 20px;text-align:center;color:#7A8699}.pager{display:flex;justify-content:center;gap:12px;margin:22px 0;color:#7A8699;font-size:12px}.pager button{border:1px solid #DCE5FF;background:#fff;color:#3B6FF5;border-radius:8px;padding:7px 12px}.modal{position:fixed;inset:0;background:rgba(20,35,65,.38);display:none;align-items:center;justify-content:center;z-index:20}.modal.show{display:flex}.modal-box{width:390px;background:#fff;border-radius:16px;padding:25px;box-shadow:0 20px 60px rgba(20,40,80,.2)}.modal-box h2{margin:0 0 7px;font-size:18px}.hint{color:#7A8699;font-size:12px}.modal-box label{display:block;color:#7A8699;font-size:12px;margin:14px 0 6px}.modal-box input{width:100%;padding:10px 12px;border:1px solid #DCE2ED;border-radius:9px}.modal-err{min-height:18px;margin-top:10px;color:#D14C4C;font-size:12px}.modal-actions{display:flex;gap:10px;margin-top:15px}.modal-actions button{flex:1}.price-row{display:flex;gap:10px;align-items:center;border-bottom:1px solid #EDF0F7;padding:10px 0}.price-name{flex:1}.price-input{width:100px;padding:8px;border:1px solid #DCE2ED;border-radius:8px;text-align:right}.price-unit{width:30px;color:#7A8699;font-size:12px}@media(max-width:900px){.app{display:block}.side{position:relative;width:100%;height:auto;padding:12px 16px}.brand{padding:0 12px 10px}.nav{display:flex;overflow:auto}.nav a{white-space:nowrap}.logout{position:absolute;right:18px;top:18px;left:auto;bottom:auto}.main{margin-left:0;padding:22px 16px}.topbar{flex-wrap:wrap}.tools{width:100%;margin-left:0}.search{flex:1;width:auto}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
-</style></head><body><div class="app"><aside class="side"><div class="brand"><div class="brand-icon">🍊</div><div><strong>山里红果园</strong><small>管理后台</small></div></div><nav class="nav"><a href="#overview" class="active">⌂ 总览</a><a href="#orders">▤ 订单</a><a href="#prices" onclick="openPrice();return false">¥ 价格管理</a><a href="/api/export.csv" id="csv">⇩ 导出 CSV</a><a href="#password" onclick="openPwd();return false">⚿ 修改密码</a></nav><a class="logout" href="/logout">↪ 退出登录</a></aside><main class="main"><div class="topbar" id="overview"><div><h1>订单总览</h1><span class="user">欢迎，__USER__</span></div><div class="tools"><input id="search" class="search" placeholder="搜索订单号、姓名或手机号"><button class="btn secondary" onclick="load()">↻ 刷新</button></div></div><section class="stats"><div class="stat-card"><div class="label">总订单数</div><div class="num blue" id="totalNum">—</div></div><div class="stat-card"><div class="label">进行中</div><div class="num" id="pendingNum">—</div></div><div class="stat-card"><div class="label">已完成</div><div class="num" id="doneNum">—</div></div><div class="stat-card"><div class="label">合计金额（¥）</div><div class="num" id="amountNum">—</div></div></section><section class="panel" id="orders"><div class="panel-head"><h2>订单列表</h2><label class="meta"><input type="checkbox" id="onlyUn" onchange="gotoPage(1)"> 只看未联系 <span id="stat"></span></label></div><div id="content"></div></section><div class="pager" id="pager"></div></main></div><div class="modal" id="pwdModal"><div class="modal-box"><h2>修改密码</h2><p class="hint">修改后所有登录状态会失效，需要使用新密码重新登录。</p><label>当前密码</label><input type="password" id="pwdOld"><label>新密码（至少 6 位）</label><input type="password" id="pwdNew"><label>确认新密码</label><input type="password" id="pwdNew2"><div class="modal-err" id="pwdErr"></div><div class="modal-actions"><button class="btn secondary" onclick="closePwd()">取消</button><button class="btn" onclick="submitPwd()">确认修改</button></div></div></div><div class="modal" id="priceModal"><div class="modal-box"><h2>价格管理</h2><p class="hint">修改后客户下次打开小程序即可看到新价格。</p><div id="priceRows"></div><div class="modal-err" id="priceErr"></div><div class="modal-actions"><button class="btn secondary" onclick="closePrice()">取消</button><button class="btn" onclick="savePrices()">保存</button></div></div></div>
-<script>
-var GOODS=__GOODS__,PAGE_SIZE=20,state={page:1,items:[]};var STATUS_LIST=[['submitted','已提交'],['confirmed','已确认'],['shipped','已发货'],['arrived','已到达'],['completed','已完成'],['cancelled','已取消']];
-function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}function goodsEntries(){return Array.isArray(GOODS)?GOODS.map(function(v,i){return[String(i),v]}):Object.keys(GOODS||{}).map(function(k){return[k,GOODS[k]]})}function gotoPage(n){state.page=n;load()}function load(){var only=document.getElementById('onlyUn').checked?'1':'0';document.getElementById('content').innerHTML='<div class="empty">加载中…</div>';fetch('/api/intents?page='+state.page+'&size='+PAGE_SIZE+'&onlyUn='+only+'&only='+only).then(function(r){return r.json()}).then(function(d){if(!d.ok)throw Error(d.error||'加载失败');state.items=d.items||[];render(d)}).catch(function(e){document.getElementById('content').innerHTML='<div class="empty">'+esc(e.message)+'</div>'})}function statusOptions(cur){return STATUS_LIST.map(function(s){return'<option value="'+s[0]+'"'+(s[0]===cur?' selected':'')+'>'+s[1]+'</option>'}).join('')}function render(d){var items=state.items,term=(document.getElementById('search').value||'').trim().toLowerCase();if(term)items=items.filter(function(r){return[String(r.id),r.name,r.phone].join(' ').toLowerCase().indexOf(term)>=0});document.getElementById('stat').textContent=' · 共 '+d.all+' 单';document.getElementById('totalNum').textContent=d.all||0;document.getElementById('pendingNum').textContent=d.pending||0;document.getElementById('doneNum').textContent=Math.max(0,(d.all||0)-(d.pending||0));document.getElementById('amountNum').textContent=items.reduce(function(a,r){return a+(Number(r.total_price)||0)},0).toFixed(2);if(!items.length){document.getElementById('content').innerHTML='<div class="empty">'+(d.total?'没有匹配的订单':'还没有订单')+'</div>';renderPager(d);return}var h='<div class="table-wrap"><table><thead><tr><th>订单号</th><th>品种</th><th>数量</th><th>金额</th><th>收货人</th><th>手机</th><th>地址</th><th>物流</th><th>状态</th><th>操作</th></tr></thead><tbody>';items.forEach(function(r){var g=r.goods_name||r.goodsName||'';h+='<tr><td>#'+esc(r.id)+'</td><td><span class="tag">'+esc(g)+'</span></td><td>'+esc(r.qty)+' '+esc(r.unit)+'</td><td class="money">¥'+(Number(r.total_price)||0).toFixed(2)+'</td><td>'+esc(r.name)+'</td><td>'+esc(r.phone)+'</td><td class="addr" title="'+esc(r.address||'')+'">'+esc(r.address||'—')+'</td><td><button class="track" data-id="'+r.id+'" data-tracking="'+esc(r.tracking||'')+'">'+esc(r.tracking||'填写单号')+'</button></td><td><select class="status-sel" data-id="'+r.id+'">'+statusOptions(r.status||'submitted')+'</select></td><td><button class="mark'+(r.contacted?' done':'')+'" data-id="'+r.id+'" data-c="'+(r.contacted?1:0)+'">'+(r.contacted?'✓ 已联系':'标记已联系')+'</button> <button class="eta" data-id="'+r.id+'" data-eta="'+esc(r.eta||'')+'">'+esc(r.eta||'设置到达时间')+'</button></td></tr>'});h+='</tbody></table></div>';var box=document.getElementById('content');box.innerHTML=h;box.onclick=function(e){var x=e.target.closest&&e.target.closest('.mark');if(x)return toggleContacted(x.dataset.id,x.dataset.c==='1'?0:1);x=e.target.closest&&e.target.closest('.eta');if(x)return editEta(x.dataset.id,x.dataset.eta);x=e.target.closest&&e.target.closest('.track');if(x)return editTracking(x.dataset.id,x.dataset.tracking)};box.onchange=function(e){if(e.target.classList.contains('status-sel'))updateStatus(e.target.dataset.id,e.target.value)};renderPager(d)}function renderPager(d){var el=document.getElementById('pager');if(d.pages<=1){el.innerHTML='';return}el.innerHTML='<button '+(state.page<=1?'disabled':'')+' onclick="gotoPage('+(state.page-1)+')">上一页</button><span>第 '+state.page+' / '+d.pages+' 页</span><button '+(state.page>=d.pages?'disabled':'')+' onclick="gotoPage('+(state.page+1)+')">下一页</button>'}function updateStatus(id,status){fetch('/api/intents/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:Number(id),status:status})}).then(function(r){return r.json()}).then(function(d){if(d.ok)load();else alert(d.error||'更新失败')})}function editTracking(id,current){var v=prompt('请输入物流单号',current||'');if(v===null)return;fetch('/api/intents/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:Number(id),tracking:v})}).then(function(r){return r.json()}).then(function(d){if(d.ok)load();else alert(d.error||'保存失败')})}function editEta(id,current){var v=prompt('请输入预计到达时间',current||'');if(v===null)return;fetch('/api/intents/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:Number(id),eta:v})}).then(function(r){return r.json()}).then(function(d){if(d.ok)load();else alert(d.error||'保存失败')})}function toggleContacted(id,contacted){fetch('/api/intents/contacted',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:Number(id),contacted:!!contacted})}).then(function(r){return r.json()}).then(function(d){if(d.ok)load();else alert(d.error||'操作失败')})}function openPrice(){document.getElementById('priceErr').textContent='';document.getElementById('priceRows').innerHTML='加载中…';document.getElementById('priceModal').classList.add('show');fetch('/api/prices').then(function(r){return r.json()}).then(function(d){var p=d.prices||{};document.getElementById('priceRows').innerHTML=goodsEntries().map(function(x){return'<div class="price-row"><span class="price-name">'+esc(x[1])+'</span><input class="price-input" id="p_'+esc(x[0])+'" type="number" step="0.1" min="0.1" value="'+(p[x[0]]===undefined?'':p[x[0]])+'"><span class="price-unit">元/斤</span></div>'}).join('')})}function closePrice(){document.getElementById('priceModal').classList.remove('show')}function savePrices(){var m={},bad=false;goodsEntries().forEach(function(x){var e=document.getElementById('p_'+x[0]),v=e&&parseFloat(e.value);if(!isFinite(v)||v<=0)bad=true;else m[x[0]]=v});if(bad){document.getElementById('priceErr').textContent='每一项都要填写大于 0 的数字';return}fetch('/api/prices',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prices:m})}).then(function(r){return r.json()}).then(function(d){if(d.ok){closePrice();load()}else document.getElementById('priceErr').textContent=d.error||'保存失败'})}function openPwd(){document.getElementById('pwdErr').textContent='';['pwdOld','pwdNew','pwdNew2'].forEach(function(id){document.getElementById(id).value=''}) ;document.getElementById('pwdModal').classList.add('show')}function closePwd(){document.getElementById('pwdModal').classList.remove('show')}function submitPwd(){var o=document.getElementById('pwdOld').value,n=document.getElementById('pwdNew').value,n2=document.getElementById('pwdNew2').value,e=document.getElementById('pwdErr');if(!o)return e.textContent='请输入当前密码';if(n.length<6)return e.textContent='新密码至少 6 位';if(n!==n2)return e.textContent='两次输入的新密码不一致';fetch('/api/change-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({old:o,new:n})}).then(function(r){return r.json()}).then(function(d){if(d.ok){alert('密码已修改，请重新登录');location.href='/login'}else e.textContent=d.error||'修改失败'})}document.getElementById('search').addEventListener('input',function(){if(state.items.length)render({all:state.items.length,pending:0,pages:1,total:state.items.length})});load();
-</script></body></html>
-"""
 
 
 ADMIN_HTML = """<!doctype html>
@@ -904,7 +912,7 @@ ADMIN_HTML = """<!doctype html>
     function closePrice(){document.getElementById('priceModal').classList.remove('show');}
     function savePrices(){var m={},bad=false;goodsEntries().forEach(function(x){var v=parseFloat(document.getElementById('p_'+x[0]).value);if(!isFinite(v)||v<=0)bad=true;else m[x[0]]=v;});if(bad){document.getElementById('priceErr').textContent='每一项都要填写大于 0 的数字';return;}fetch('/api/prices',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prices:m})}).then(function(r){return r.json();}).then(function(d){if(d.ok){closePrice();load();}else document.getElementById('priceErr').textContent=d.error||'保存失败';});}
     function openPwd(){document.getElementById('pwdErr').textContent='';document.getElementById('pwdModal').classList.add('show');} function closePwd(){document.getElementById('pwdModal').classList.remove('show');}
-    function submitPwd(){var o=document.getElementById('pwdOld').value,n=document.getElementById('pwdNew').value,n2=document.getElementById('pwdNew2').value,e=document.getElementById('pwdErr');if(!o)return e.textContent='请输入当前密码';if(n.length<6)return e.textContent='新密码至少 6 位';if(n!==n2)return e.textContent='两次输入的新密码不一致';fetch('/api/change-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({old:o,new:n})}).then(function(r){return r.json();}).then(function(d){if(d.ok)location.href='/login';else e.textContent=d.error||'修改失败';});}
+    function submitPwd(){var o=document.getElementById('pwdOld').value,n=document.getElementById('pwdNew').value,n2=document.getElementById('pwdNew2').value,e=document.getElementById('pwdErr');if(!o)return e.textContent='请输入当前密码';if(n.length<12)return e.textContent='新密码至少 12 位';if(n!==n2)return e.textContent='两次输入的新密码不一致';fetch('/api/change-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({old:o,new:n})}).then(function(r){return r.json();}).then(function(d){if(d.ok)location.href='/login';else e.textContent=d.error||'修改失败';});}
     document.getElementById('search').addEventListener('input',function(){state.page=1;load();}); load(); loadStats();
   </script>
 </body>
@@ -917,6 +925,25 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):
         print('[%s] %s' % (time.strftime('%H:%M:%S'), fmt % args))
+
+    # ---- 客户端 IP ----
+    def client_ip(self):
+        """取真实客户端 IP。
+
+        经过 Cloudflare 隧道时，self.client_address 全是 127.0.0.1，
+        真正的来源在 CF-Connecting-IP / X-Forwarded-For 里。
+        """
+        for header in ('CF-Connecting-IP', 'X-Forwarded-For'):
+            value = self.headers.get(header)
+            if value:
+                return value.split(',')[0].strip()
+        return self.client_address[0]
+
+    def is_https(self):
+        """判断这个请求在客户端看来是不是 HTTPS（决定 cookie 要不要加 Secure）。"""
+        if isinstance(self.connection, ssl.SSLSocket):
+            return True
+        return (self.headers.get('X-Forwarded-Proto') or '').lower() == 'https'
 
     # ---- 工具 ----
     def _send(self, code, body, content_type='application/json; charset=utf-8', extra=None):
@@ -1121,6 +1148,16 @@ class Handler(BaseHTTPRequestHandler):
             form = urllib.parse.parse_qs(raw_body.decode('utf-8', 'ignore'))
             username = (form.get('username', [''])[0] or '').strip()
             password = form.get('password', [''])[0] or ''
+            ip_key = 'ip:' + self.client_ip()
+
+            # 这个来源被封锁了吗？（按 IP 封，不连累你自己的账号）
+            ip_left = lock_remaining(ip_key)
+            if ip_left > 0:
+                msg = ('这个网络地址尝试次数过多，已被暂时封锁。<br>请在 <b>%s</b> 后重试。'
+                       % human_duration(ip_left))
+                html = LOGIN_HTML.replace('__ERROR__', '<div class="err">%s</div>' % msg)
+                self._send(429, html, 'text/html; charset=utf-8')
+                return
 
             # 先看是不是还在锁定期内
             left = lock_remaining(username)
@@ -1135,9 +1172,12 @@ class Handler(BaseHTTPRequestHandler):
 
             if not user or not verify_password(password, user['salt'], user['pwd_hash']):
                 fails, locked = register_failure(username)
+                # 同时记到这个 IP 头上；超过阈值就封来源
+                register_failure(ip_key, IP_LOCK_THRESHOLD, IP_LOCK_SECONDS)
                 if locked:
-                    msg = ('密码错误次数过多，账号已锁定 24 小时。<br>'
-                           '如需立即解锁，请在服务器上运行 <b>python unlock_login.py</b>')
+                    msg = ('密码错误次数过多，账号已锁定 <b>%s</b>。<br>'
+                           '如需立即解锁，请在服务器上运行 <b>python unlock_login.py</b>'
+                           % human_duration(LOCK_SECONDS))
                 else:
                     msg = '账号或密码不正确（还可尝试 %d 次）' % (LOCK_THRESHOLD - fails)
                 html = LOGIN_HTML.replace('__ERROR__', '<div class="err">%s</div>' % msg)
@@ -1146,10 +1186,14 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
             clear_failures(username)
+            clear_failures(ip_key)
             token = create_session(username)
+            # 走 HTTPS（或经过 Cloudflare 隧道）时给 cookie 加 Secure，
+            # 防止被降级到 http 时把登录态带出去
+            secure_flag = '; Secure' if self.is_https() else ''
             self._redirect('/admin', {
-                'Set-Cookie': 'sid=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=%d'
-                              % (token, SESSION_TTL)
+                'Set-Cookie': 'sid=%s; Path=/; HttpOnly; SameSite=Lax%s; Max-Age=%d'
+                              % (token, secure_flag, SESSION_TTL)
             })
             print('  %s 登录成功' % username)
             return
@@ -1330,8 +1374,9 @@ class Handler(BaseHTTPRequestHandler):
             if not rec or not verify_password(old, rec['salt'], rec['pwd_hash']):
                 self._send(400, {'ok': False, 'error': '当前密码不正确'})
                 return
-            if len(new) < 6:
-                self._send(400, {'ok': False, 'error': '新密码至少 6 位'})
+            if len(new) < MIN_PASSWORD_LEN:
+                self._send(400, {'ok': False,
+                                 'error': '新密码至少 %d 位' % MIN_PASSWORD_LEN})
                 return
             if new == old:
                 self._send(400, {'ok': False, 'error': '新密码不能和当前密码相同'})
